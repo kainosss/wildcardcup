@@ -1,0 +1,37 @@
+{
+  "name": "wildcardcup",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "jose": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.11.3",
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.173.1"
+  },
+  "scripts": {
+    "dev": "echo \"Run: npm run dev:api  (and in another terminal)  npm run dev:web\"",
+    "dev:api": "npm run db:migrate:local && wrangler dev --port 8787",
+    "dev:web": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "test:engine": "vitest run --project engine",
+    "test:api": "vitest run --project api",
+    "db:migrate:local": "wrangler d1 migrations apply wildcardcup-dev --local",
+    "check": "npm run typecheck && npm run test && npm run build"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
