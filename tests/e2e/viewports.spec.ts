@@ -167,3 +167,48 @@ for (const size of SIZES) {
     });
   });
 }
+
+/** No two visible lines of a block overlap each other (e.g. the "v" separator and a team name). */
+async function expectNoOverlap(page: Page, selector: string) {
+  const overlaps = await page.evaluate((sel) => {
+    const out: string[] = [];
+    for (const root of document.querySelectorAll<HTMLElement>(sel)) {
+      const kids = [...root.children].filter((k) => (k as HTMLElement).offsetParent !== null).map((k) => ({ t: (k.textContent ?? '').trim().slice(0, 20) || k.className, r: k.getBoundingClientRect() }));
+      for (let i = 1; i < kids.length; i++) {
+        if (kids[i]!.r.top < kids[i - 1]!.r.bottom - 0.5) out.push(`${kids[i - 1]!.t} / ${kids[i]!.t}`);
+      }
+      // Text must fit its own box (a 1px-high box holding a letter overflows).
+      for (const k of root.querySelectorAll<HTMLElement>('.vs')) if (k.textContent && k.scrollHeight > k.clientHeight + 1) out.push(`overflowing separator in ${sel}`);
+    }
+    return out;
+  }, selector);
+  expect(overlaps, `overlapping lines in ${selector}`).toEqual([]);
+}
+
+test('semi-final previews and bracket match boxes have no overlapping lines at phone widths', async ({ page, request }) => {
+  // Standings review: the semi-final preview cards.
+  const id = await toPoolPlay(request);
+  await playRounds(request, id, 7);
+  for (const size of SIZES.slice(0, 4)) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.goto('/admin/finals');
+    await expect(page.getByTestId('semi-preview')).toBeVisible();
+    await expectNoOverlap(page, '.matchup');
+    await expectNoHorizontalOverflow(page);
+    if (size.name === '360') await page.screenshot({ path: `${SHOTS}/semi-preview-360.png` });
+  }
+  // Live brackets: championship and Plate match boxes.
+  await cmd(request, id, { type: 'ConfirmStandings' });
+  await enterPlate(request, id, 12);
+  for (const size of SIZES.slice(0, 4)) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.goto('/admin/finals');
+    await page.getByRole('tab', { name: 'Championship' }).click();
+    await expect(page.getByTestId('match-C-SF1')).toBeVisible();
+    await expectNoOverlap(page, '.match-box');
+    await page.getByRole('tab', { name: 'Plate' }).click();
+    await expect(page.locator('.match-box').first()).toBeVisible();
+    await expectNoOverlap(page, '.match-box');
+    await expectNoHorizontalOverflow(page);
+  }
+});

@@ -1253,6 +1253,17 @@ p {
   font-weight: 700;
 }
 
+/* In a matchup, "v" is a text label, not the 1px divider line used on court cards. */
+.matchup .vs {
+  height: auto;
+  margin: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
 .menu {
   list-style: none;
   margin: 8px 0;
