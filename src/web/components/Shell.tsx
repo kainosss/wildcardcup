@@ -36,9 +36,16 @@ export function BottomNav({ route, go }: { route: Route; go: (r: Route) => void 
 }
 
 export function TopBar({ title, chip, children }: { title: string; chip?: string; children?: ReactNode }) {
+  const { mode } = useStore();
+  const practice = mode === 'demo';
   return (
-    <header className="topbar">
+    <header className={practice ? 'topbar practice' : 'topbar'}>
       <div className="topbar-inner">
+        {practice && (
+          <span className="practice-flag" data-testid="practice-flag">
+            Practice mode · not the real tournament
+          </span>
+        )}
         <div className="topbar-title">
           <h1>{title}</h1>
           {chip && <span className="stage-chip">{chip}</span>}

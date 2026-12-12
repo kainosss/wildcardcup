@@ -5,10 +5,6 @@ declare global {
     interface Env {
       DB: D1Database;
       TEST_MIGRATIONS: D1Migration[];
-      ENVIRONMENT: string;
-      ACCESS_TEAM_DOMAIN: string;
-      ACCESS_AUD: string;
-      ADMIN_EMAILS: string;
     }
   }
 }

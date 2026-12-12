@@ -10,3 +10,4 @@ export * from './commands';
 export * from './view';
 export * from './knockout';
 export * from './results';
+export * from './demo';

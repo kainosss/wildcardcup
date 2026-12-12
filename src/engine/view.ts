@@ -180,7 +180,6 @@ export function newTournament(ctx: EngineContext, kind: TournamentKind, name = '
     scoringMode: 'first_to_11',
     currentRound: null,
     standingsConfirmedHash: null,
-    publicVisible: kind === 'live',
     plateEnabled: true,
     plateStatus: 'pending',
     plateGeneration: 0,

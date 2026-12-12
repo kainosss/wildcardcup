@@ -134,29 +134,18 @@ test('a result changed on another device is never silently overwritten', async (
   await other.close();
 });
 
-test.describe('sign-in and loading states', () => {
-  for (const [status, code, heading] of [
-    [401, 'UNAUTHENTICATED', 'Signed out'],
-    [403, 'FORBIDDEN', 'No access'],
-    [503, 'NOT_CONFIGURED', 'Not set up yet'],
-  ] as const) {
-    test(`${status} shows "${heading}"`, async ({ page }) => {
-      await page.route('**/api/admin/session', (r) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { code, message: 'x' } }) }));
-      await page.goto('/admin/live');
-      await expect(page.getByRole('heading', { name: heading })).toBeVisible();
-    });
-  }
-
-  test('an expired Access session (redirect) is treated as signed out', async ({ page }) => {
-    await page.route('**/api/admin/session', (r) => r.fulfill({ status: 302, headers: { Location: 'https://example.cloudflareaccess.com/login' } }));
-    await page.goto('/admin/live');
-    await expect(page.getByRole('heading', { name: 'Signed out' })).toBeVisible();
+test.describe('opening the app and loading states', () => {
+  test('opens straight to the tournament with no sign-in screen', async ({ page, request }) => {
+    await toPoolPlay(request);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Start Round 1' })).toBeVisible();
+    await expect(page.getByText(/sign in/i)).toHaveCount(0);
   });
 
   test('an unreachable server offers a retry', async ({ page, request }) => {
     await toPoolPlay(request);
     let fail = true;
-    await page.route('**/api/admin/session', (r) => (fail ? r.abort('connectionrefused') : r.fallback()));
+    await page.route('**/api/admin/tournaments', (r) => (fail ? r.abort('connectionrefused') : r.fallback()));
     await page.goto('/admin/live');
     await expect(page.getByRole('heading', { name: "Can't reach the server" })).toBeVisible();
     fail = false;
@@ -164,10 +153,10 @@ test.describe('sign-in and loading states', () => {
     await expect(page.getByRole('button', { name: 'Start Round 1' })).toBeVisible();
   });
 
-  test('shows a loading state while the session loads', async ({ page }) => {
+  test('shows a loading state while the tournament loads', async ({ page }) => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    await page.route('**/api/admin/session', async (r) => {
+    await page.route('**/api/admin/tournaments', async (r) => {
       await gate;
       await r.fallback();
     });

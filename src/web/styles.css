@@ -48,7 +48,8 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 17px/1.4 var(--font);
-  overflow-x: hidden;
+  /* clip, not hidden: hidden would make <body> a scroll container and break position: sticky. */
+  overflow-x: clip;
 }
 
 body {
@@ -1812,4 +1813,38 @@ button.history-item small {
   grid-column: 1 / -1;
   margin-top: -4px;
   font-weight: 700;
+}
+
+/* ---- Stage 5: practice mode and backups ---- */
+.stack {
+  display: grid;
+  gap: 10px;
+}
+
+a.btn {
+  text-decoration: none;
+  color: inherit;
+}
+
+a.btn.primary {
+  color: #fff;
+}
+
+.topbar.practice {
+  background: var(--practice-bg, #fff4cc);
+  border-bottom: 4px solid var(--practice, #b45309);
+}
+
+.practice-flag {
+  display: block;
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--practice, #b45309);
+  text-transform: uppercase;
+}
+
+.practice-panel {
+  border-color: var(--practice, #b45309);
 }

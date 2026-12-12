@@ -8,7 +8,7 @@ web
 
 ## Users
 - **Primary:** the sole tournament organiser, who also plays in the tournament. On competition day they run everything from one Android phone in Chrome, outdoors on the courts, often straight after finishing their own match. Players report scores to them verbally, and they key results in.
-- **Secondary (Stage 5):** players and spectators reading a public, read-only page on their own phones.
+- There are no other users: no public page and no sign-in (decided 12 Dec 2026).
 
 ## Product Purpose
 Run The Wildcard Cup, an annual social-but-competitive pickleball tournament, with as little organiser time as possible:
@@ -42,7 +42,7 @@ Every screen serves that loop.
   - courts 1–4 for Pool A and 5–8 for Pool B;
   - games to 11, first to 11 by default, or win by two capped at 15.
 - Backend and engine are complete (Stage 2): atomic, idempotent commands; standings derived from results; withdrawals as labelled 11–0 forfeits; audit history.
-- Stage 3 scope is the organiser interface only. The championship bracket, Plate, public portal, export and demo tools are later stages and must not appear as working before they exist.
+- The app is the organiser interface only. The public portal was cancelled on 12 Dec 2026.
 - React SPA, plain CSS, minimal dependencies. Android Chrome is the primary test browser; iOS Safari and desktop must also work. Widths from 320px up.
 
 ## Brand Commitments

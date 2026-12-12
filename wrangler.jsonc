@@ -10,20 +10,14 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  "vars": {
-    "ENVIRONMENT": "development",
-    "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": "",
-    "ADMIN_EMAILS": ""
-  },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "wildcardcup-dev",
-      // Local only. A real production database id is added in Stage 7, with approval.
+      // Local development and tests only. Production uses wrangler.production.jsonc,
+      // generated (and git-ignored) by scripts/deploy.sh — see docs/DEPLOY.md.
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
   ]
-  // Stage 7 adds an "env.production" block (own Worker name, own D1, ENVIRONMENT=production).
 }

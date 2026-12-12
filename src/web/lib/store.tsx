@@ -7,7 +7,17 @@ import type { Command, Match } from '../../engine';
 import { api, ApiError, NetworkError, newKey, type CommandResult, type Loaded } from './api';
 import { loadDrafts, pruneOtherTournaments, saveDrafts, type ScoreDraft } from './drafts';
 
-export type Phase = 'loading' | 'signed-out' | 'forbidden' | 'not-configured' | 'unreachable' | 'setup' | 'ready';
+export type Phase = 'loading' | 'unreachable' | 'setup' | 'ready';
+export type Mode = 'live' | 'demo';
+
+const MODE_KEY = 'wcc.mode';
+const readMode = (): Mode => {
+  try {
+    return localStorage.getItem(MODE_KEY) === 'demo' ? 'demo' : 'live';
+  } catch {
+    return 'live';
+  }
+};
 
 export interface Toast {
   id: number;
@@ -18,7 +28,8 @@ export interface Toast {
 
 interface Store {
   phase: Phase;
-  email: string | null;
+  /** Which tournament is open: the real one, or practice data. */
+  mode: Mode;
   data: Loaded | null;
   drafts: Record<string, ScoreDraft>;
   online: boolean;
@@ -27,6 +38,10 @@ interface Store {
   boot: () => Promise<void>;
   refresh: () => Promise<void>;
   createTournament: (name?: string) => Promise<void>;
+  setMode: (mode: Mode) => Promise<void>;
+  resetPractice: () => Promise<void>;
+  practice: (action: string) => Promise<CommandResult>;
+  restoreBackup: (backup: unknown) => Promise<void>;
   run: (command: Command, key: string) => Promise<CommandResult>;
   saveScore: (args: SaveScoreArgs) => Promise<CommandResult>;
   discardDraft: (matchId: string) => void;
@@ -52,7 +67,8 @@ export function useStore(): Store {
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Phase>('loading');
-  const [email, setEmail] = useState<string | null>(null);
+  const [mode, setModeState] = useState<Mode>(readMode);
+  const modeRef = useRef<Mode>(mode);
   const [data, setData] = useState<Loaded | null>(null);
   const [drafts, setDrafts] = useState<Record<string, ScoreDraft>>({});
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -96,15 +112,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [reconcile],
   );
 
-  const handleAuthError = useCallback((e: unknown): boolean => {
-    if (e instanceof ApiError) {
-      if (e.status === 401) return setPhase('signed-out'), true;
-      if (e.status === 403 && e.code === 'FORBIDDEN') return setPhase('forbidden'), true;
-      if (e.status === 503) return setPhase('not-configured'), true;
-    }
-    return false;
-  }, []);
-
   const openTournament = useCallback(
     async (id: string) => {
       idRef.current = id;
@@ -120,24 +127,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const boot = useCallback(async () => {
     setPhase('loading');
     try {
-      const s = await api.session();
-      setEmail(s.email);
       const list = await api.tournaments();
       const active = list.filter((t) => !t.archivedAt);
       pruneOtherTournaments(active.map((t) => t.id));
-      // Stage 3 opens the real tournament; demo mode arrives in Stage 6.
-      const live = active.find((t) => t.kind === 'live');
-      if (!live) {
-        idRef.current = null;
-        setData(null);
-        setPhase('setup');
-        return;
+      const open = active.find((t) => t.kind === modeRef.current);
+      if (open) return await openTournament(open.id);
+      if (modeRef.current === 'demo') {
+        // Practice mode always has a practice tournament ready.
+        const created = await api.create('demo');
+        return await openTournament(created.state.id);
       }
-      await openTournament(live.id);
-    } catch (e) {
-      if (!handleAuthError(e)) setPhase('unreachable');
+      idRef.current = null;
+      setData(null);
+      setPhase('setup');
+    } catch {
+      setPhase('unreachable');
     }
-  }, [handleAuthError, openTournament]);
+  }, [openTournament]);
+
+  const setMode = useCallback(
+    async (next: Mode) => {
+      modeRef.current = next;
+      setModeState(next);
+      try {
+        localStorage.setItem(MODE_KEY, next);
+      } catch {
+        // Private browsing: the choice lasts until the page is closed.
+      }
+      setData(null);
+      await boot();
+    },
+    [boot],
+  );
 
   const refresh = useCallback(async () => {
     const id = idRef.current;
@@ -145,17 +166,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setRefreshing(true);
     try {
       accept(await api.load(id));
-    } catch (e) {
-      handleAuthError(e);
+    } catch {
+      // Keep showing the last confirmed state; the offline banner covers lost signal.
     } finally {
       setRefreshing(false);
     }
-  }, [accept, handleAuthError]);
+  }, [accept]);
 
   const createTournament = useCallback(
     async (name?: string) => {
       const created = await api.create('live', name);
       await openTournament(created.state.id);
+    },
+    [openTournament],
+  );
+
+  const resetPractice = useCallback(async () => {
+    const fresh = await api.resetPractice(newKey());
+    await openTournament(fresh.state.id);
+  }, [openTournament]);
+
+  const practice = useCallback(
+    async (action: string) => {
+      const id = idRef.current;
+      if (!id || modeRef.current !== 'demo') throw new Error('Practice tools only work in practice mode');
+      const r = await api.practice(id, action, newKey());
+      accept(r);
+      return r;
+    },
+    [accept],
+  );
+
+  const restoreBackup = useCallback(
+    async (backup: unknown) => {
+      const restored = await api.restore(backup, newKey());
+      const kind = restored.state.kind;
+      modeRef.current = kind;
+      setModeState(kind);
+      try {
+        localStorage.setItem(MODE_KEY, kind);
+      } catch {
+        // ignore
+      }
+      await openTournament(restored.state.id);
     },
     [openTournament],
   );
@@ -170,12 +223,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (r.state.archivedAt) void boot();
         return r;
       } catch (e) {
-        if (handleAuthError(e)) throw e;
         if (e instanceof ApiError && (e.code === 'STALE_MATCH' || e.code === 'CONFLICT')) void refresh();
         throw e;
       }
     },
-    [accept, boot, handleAuthError, refresh],
+    [accept, boot, refresh],
   );
 
   const saveScore = useCallback(
@@ -266,8 +318,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const value = useMemo<Store>(
-    () => ({ phase, email, data, drafts, online, refreshing, toast, boot, refresh, createTournament, run, saveScore, discardDraft, showToast, dismissToast }),
-    [phase, email, data, drafts, online, refreshing, toast, boot, refresh, createTournament, run, saveScore, discardDraft, showToast, dismissToast],
+    () => ({ phase, mode, data, drafts, online, refreshing, toast, boot, refresh, createTournament, setMode, resetPractice, practice, restoreBackup, run, saveScore, discardDraft, showToast, dismissToast }),
+    [phase, mode, data, drafts, online, refreshing, toast, boot, refresh, createTournament, setMode, resetPractice, practice, restoreBackup, run, saveScore, discardDraft, showToast, dismissToast],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -1,3 +1,0 @@
-# Copy to .dev.vars for local development. Never commit .dev.vars.
-# Local-only organiser identity. Ignored unless ENVIRONMENT=development.
-DEV_ADMIN_EMAIL=organiser@example.com

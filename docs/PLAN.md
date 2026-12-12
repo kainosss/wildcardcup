@@ -1,6 +1,8 @@
 # The Wildcard Cup — Plan, Requirements & Progress
 
-**Current status:** Stage 4 (Finals & Wildcard Plate) is complete and awaiting organiser review. Stage 5 has not started.
+**Current status:** Stage 5 (simplification, practice mode, backup, final testing, deployment preparation) is complete. **Stage 6 (production deployment) is waiting for the organiser's approval.**
+
+**Scope change (12 Dec 2026, tournament day):** the organiser is the only user. Sign-in and the public portal are cancelled; the app is the organiser interface only.
 
 This document is the single source of truth for:
 - confirmed requirements;
@@ -19,11 +21,10 @@ Keep it updated at the end of every stage.
 | 1 | Planning & architecture | ✅ Approved |
 | 2 | Foundation, database, auth, engine (teams, draw, fixtures, courts, scoring, standings, withdrawals, corrections), API, tests | ✅ Approved |
 | 3 | Mobile organiser UI: navigation, setup, Teams, Pool draw, Live dashboard, court cards, score sheet, drafts, rounds, standings, ties, corrections, courts, More | ✅ Approved |
-| 4 | Finals & Wildcard Plate: championship, Bronze → Grand Final stage, plate 0–12 entrants, social play, court overview, safe corrections | ✅ Complete, awaiting review |
-| 5 | Public portal: snapshot, search, QR, polling, podium | ⏳ (basic snapshot endpoint exists; results data ready) |
-| 6 | Demo mode tooling and full end-to-end / mobile / performance testing | ⏳ (demo isolation exists at data level) |
-| 7 | Production deployment. **Requires explicit approval.** | ⏳ |
-| — | Export (CSV/JSON), restore procedure, results & statistics page | ⏳ Stages 5–6 (organiser results page done in Stage 4) |
+| 4 | Finals & Wildcard Plate: championship, Bronze → Grand Final stage, plate 0–12 entrants, social play, court overview, safe corrections | ✅ Approved |
+| 5 | Simplification (no sign-in, no public portal), practice mode, JSON/CSV backup and restore, final testing, deployment preparation | ✅ Complete, awaiting approval to deploy |
+| 6 | Production deployment and real-phone verification. **Requires explicit approval.** | ⏳ |
+| — | ~~Public portal (search, QR, polling, public podium)~~ | ❌ Cancelled 12 Dec 2026 |
 
 ### Stage 2 — delivered
 
@@ -119,6 +120,19 @@ Keep it updated at the end of every stage.
 - [x] **Completion:** the championship and the Plate complete independently, and the Plate can continue after the Grand Final. The event is complete only when both are, and nothing is archived automatically.
 - [x] **Tests:** 191 unit/API tests (47 new for Stage 4) and 49 Playwright tests (13 new), including 6 full finals simulations through the real Worker, D1 and browser. With full participation there are 71 fixtures; from the end of pool play to the podium took 76 organiser taps.
 
+### Stage 5 — delivered
+
+- [x] **No sign-in.** Cloudflare Access, the JWT check, the `jose` library, the local dev login, the session endpoint, the sign-in / "no access" / "not set up" screens and their environment variables are removed. The app opens straight on the tournament.
+- [x] **No public portal.** The public snapshot endpoint, the public-visibility setting and the "coming later" list are removed. One application: the organiser interface.
+- [x] **Not indexed.** `X-Robots-Tag: noindex, nofollow, noarchive` on every response, `robots.txt` disallowing everything, and a `robots` meta tag. The production Worker name has 12 random characters and is not committed (the repository is public).
+- [x] **Integrity kept.** Validation, same-origin and JSON-only writes, idempotency keys, the version guard, stale-screen protection, database constraints and triggers are unchanged.
+- [x] **Practice mode.** A separate practice tournament (the database's `demo` kind), clearly marked with a yellow "Practice mode · not the real tournament" header on every screen. Tools (More): add 16 practice teams, draw and confirm pools, simulate the current round, simulate all remaining pool matches, simulate the championship finals, simulate the Wildcard Plate (all teams in), reset practice data, return to the real tournament. Every simulated step is an ordinary engine command (same rules), saved as one atomic, idempotent batch. The server refuses practice tools on the real tournament.
+- [x] **Backup.** More → Backup: download the full tournament as JSON (state plus score history and event log) or the results as CSV, at any point.
+- [x] **Restore.** "Restore from a backup file" on the setup screen rebuilds a backup as a new copy of the tournament (fresh ids) in one atomic batch. Refused while a tournament is open; a damaged file is rejected whole; nothing is overwritten or deleted. Documented in `docs/DEPLOY.md`, with D1 Time Travel as the whole-database fallback.
+- [x] **Plate selection:** the entrant count and Generate button now stay pinned above the bottom navigation while scrolling (a page-wide `overflow-x: hidden` was disabling sticky positioning; now `overflow-x: clip`).
+- [x] **Deployment preparation:** `scripts/deploy.sh` creates one dedicated D1 database and a private config with a random Worker name on first run, then tests, migrates, builds and deploys. Verified with a local dry run; nothing deployed.
+- [x] **Tests:** 189 unit/API tests and 50 browser tests pass (auth and public-feed tests removed; new tests for practice mode, isolation, backup, CSV, restore, the empty real start and the pinned Plate summary).
+
 ---
 
 ## 2. Confirmed requirements (organiser decisions)
@@ -162,72 +176,30 @@ Keep it updated at the end of every stage.
 - Courts 3–8 are available for the Plate and social play during the semi-finals and Bronze.
 - Manual court overrides are always possible, always conflict-checked.
 
-### Authentication
-- Cloudflare Access with **email one-time PIN**, restricted to the organiser's approved email. This is configured during deployment (Stage 7).
+### Access (revised 12 Dec 2026)
+- **No authentication.** The organiser opens the address and is straight in. They accept that anyone who discovers the address could view and change the data.
+- A hard-to-guess `workers.dev` address, never advertised, with search indexing disabled. This is not treated as security.
+- Database validation, concurrency protection and score integrity safeguards stay in full.
 
 ### Infrastructure
-- Use the organiser's **existing paid Cloudflare account**: a dedicated Worker, a dedicated D1 database, isolated configuration and secrets, and separate production and local environments.
-- **Do not** modify existing Cloudflare apps, sites, databases or domains.
-- **Do not** buy a domain or activate paid services without approval.
-- The domain will be decided closer to deployment. It does not block development.
+- Use the organiser's **existing paid Cloudflare account**: a dedicated Worker and a dedicated D1 database, isolated from everything else.
+- **Do not** configure Cloudflare Access, buy a domain, modify existing websites or databases, activate paid subscriptions, or add third-party services.
+- A temporary `workers.dev` address is fine.
+- Document how to disable or remove the Worker after the event while keeping the database and results (`docs/DEPLOY.md`).
 
-### Public polling (Stage 5)
-- Check every 15 s, pause when the tab is hidden, and stop when the tournament is completed.
-- Use ETag/304 so unchanged data is not downloaded again.
-- Back off exponentially after failures.
-- Never overlap requests (one request in flight at a time).
-- Show the last successful update, with its time, while offline.
-- Prioritise reliability and simplicity over free-tier limits (the account is paid).
+### Public portal — cancelled
+No public pages, participant standings, public fixtures, player accounts, QR codes, shareable links, Find My Team or public polling. The organiser communicates courts and collects scores in person.
 
-### Public portal (Stage 5)
-- Read-only; no accounts.
-- Shows:
-  - stage and round;
-  - teams and pools;
-  - live standings;
-  - current, upcoming and completed fixtures with courts;
-  - championship and Plate brackets;
-  - podium.
-- Search by player or team name. Shareable link and QR code. Updates automatically.
-- Can be disabled without affecting administration.
-- Shows the minimum personal data: first names, display names or nicknames only.
-- No registration, messaging or player score submission.
+### Practice mode (Stage 5)
+- Simple and isolated; clearly identified on every screen.
+- Generate 16 fictional teams; generate pools; simulate the current round; simulate all remaining pool matches; test the championship finals; test the Wildcard Plate; reset practice data; return to the real tournament.
+- Practice data can never affect the real tournament.
 
-### Demo mode (Stage 6)
-- Fully isolated and clearly labelled. Supports the whole tournament:
-  - populate 32 players and 16 teams;
-  - randomise pools and generate 56 fixtures;
-  - start rounds;
-  - enter scores manually, simulate a round, or simulate all remaining matches;
-  - corrections, withdrawals and forfeits;
-  - confirm standings;
-  - finals and different Plate configurations;
-  - courts;
-  - complete the tournament and review results;
-  - reset.
-
-### Export, recovery & results (Stages 5–6)
-- CSV and JSON export. The JSON must be enough to reconstruct the whole tournament:
-  - configuration, players, teams and pools;
-  - fixtures, results and forfeits;
-  - tiebreaks;
-  - both brackets;
-  - courts;
-  - correction history;
-  - stage.
-- A documented **and tested** restore procedure. Reset archives the tournament and never deletes it.
-- Results page:
-  - Champion, runner-up, Bronze, 4th, Plate winner;
-  - final pool standings;
-  - complete match history;
-  - totals.
-- Optional statistics come after core work:
-  - highest-scoring team;
-  - best point differential;
-  - fewest points conceded;
-  - closest matches.
-
-  Forfeits are excluded from "played" statistics.
+### Export, recovery & results (Stage 5)
+- JSON backup at any point, enough to reconstruct the tournament: configuration, players, teams, pools, fixtures, results, forfeits, tiebreaks, both brackets, courts, Plate entries, stage, plus the correction history and event log.
+- CSV results export.
+- A safe, tested restore; a documented recovery process. Archiving is kept. Tournament data is never silently deleted.
+- Results page (done in Stage 4): podium, final pool standings, finals results, statistics excluding forfeits.
 
 ### Competition-day UX (Stage 3)
 - Expected flow:
@@ -267,11 +239,10 @@ Keep it updated at the end of every stage.
 
 ```
             ┌──────────── Cloudflare (dedicated Worker + dedicated D1) ─────────────┐
- Organiser  │ Cloudflare Access (email OTP) on /admin* and /api/admin/*             │
- phone ────►│        ▼                                                              │
- Public ───►│ Worker: static SPA assets (dist/client) + /api router                 │
- phones     │   /api/public/*  GET-only, live tournament only, ETag/304             │
-            │   /api/admin/*   verify Access JWT → validate → command executor      │
+ Organiser  │ workers.dev address (no sign-in, not indexed)                         │
+ phone ────►│ Worker: static SPA assets (dist/client) + /api router                 │
+            │   /api/admin/*   same-origin + JSON → validate → command executor     │
+            │   …/export.json|csv, /restore, practice tools (practice data only)    │
             │         │                                                             │
             │   src/engine (pure) ── apply(state, command) → new state + audit      │
             │         │                                                             │
@@ -285,7 +256,7 @@ Keep it updated at the end of every stage.
 
 | Kind | Packages |
 |---|---|
-| Runtime | `jose` (JWT verification), `react`, `react-dom` |
+| Runtime | `react`, `react-dom` |
 | Development | `typescript`, `vite`, `@vitejs/plugin-react`, `wrangler`, `vitest`, `@cloudflare/vitest-plugin`, `@cloudflare/workers-types`, `@types/react*`, `@playwright/test` (pinned to the preinstalled browser) |
 
 No router framework, ORM, state library, UI kit or third-party service.
@@ -413,22 +384,16 @@ More on ranking:
 
 ## 7. Security
 
-- **Access JWT verification on every admin request.**
-  - The token comes from the `Cf-Access-Jwt-Assertion` header.
-  - Checks: RS256 signature against the team JWKS, issuer, audience, expiry (30 s tolerance), and that the email is on `ADMIN_EMAILS` (case-insensitive).
-- **Fail closed.** If the Access configuration is missing or malformed, the response is 503, never open.
-- **Local dev login.** Only when `ENVIRONMENT === "development"`, `DEV_ADMIN_EMAIL` is set **and** the host is localhost. Production sets `ENVIRONMENT=production`.
-- **Write hygiene.**
-  - JSON content type required.
-  - Same-origin check on `Origin`.
-  - 16 KB body limit.
+- **No authentication, by the organiser's decision (D31).** Anyone with the address can use the app. Mitigations: an unguessable, unadvertised `workers.dev` address; `noindex` everywhere; take the Worker offline after the event (`docs/DEPLOY.md`).
+- **Write hygiene (unchanged).**
+  - JSON content type required (blocks simple cross-site form posts).
+  - Same-origin check on `Origin` (blocks cross-site writes from other pages).
+  - 16 KB body limit (4 MB for a backup restore).
   - Strict per-command field allow-list. Unknown fields are rejected.
-- **Public routes are GET/HEAD only.** They expose only the active live tournament, and never demo data, name keys, audit trails, actor emails or settings internals.
-- **Headers.** CSP, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, HSTS, `Permissions-Policy` and COOP/CORP on the API. A `_headers` file covers static assets.
-- **No secrets in the repo.** Production `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` and `ADMIN_EMAILS` will be set as Worker vars or secrets in Stage 7.
-- **Stage 7 checks.**
-  - The `workers.dev` URL and any preview hostnames must not bypass Access: disable `workers.dev` or protect it.
-  - Every admin endpoint independently enforces auth. This is already covered by tests.
+- **Integrity (unchanged).** Idempotency keys, version guard, stale-screen protection, database constraints and triggers, append-only audit.
+- **Practice isolation.** Practice tools run only on the practice tournament; the server refuses them on the real one. Separate rows; the same player names can exist in both.
+- **Headers.** CSP, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, HSTS, `Permissions-Policy`, COOP/CORP and `X-Robots-Tag` on the API; a `_headers` file covers static assets.
+- **No secrets in the repo.** There are none to configure. The production config (Worker name, database id) is git-ignored.
 
 ---
 
@@ -453,19 +418,28 @@ More on ranking:
 | D15 | Score entry = pick winner, then loser's score (one tap each); typed entry as a fallback | Every valid result is fixed by the winner and the loser's score: 4 taps per result (approved) |
 | D16 | No confirmation dialog for routine saves; the sheet closes only after the server confirms | Speed without ever showing an unconfirmed result |
 | D17 | Unsaved entries stored in localStorage per tournament, with their idempotency key; an interrupted "saving" entry reloads as "not saved" | A retry after a lost response can only resolve to the single result the server already has (approved) |
-| D18 | API calls use `redirect: 'manual'` and treat redirects or HTML as "signed out" | An expired Cloudflare Access session must never be mistaken for success or a network error (approved) |
+| D18 | API calls use `redirect: 'manual'` and treat redirects or HTML as "signed out" | An expired Cloudflare Access session must never be mistaken for success or a network error (approved; **superseded by D31**: no sign-in now, and a non-JSON answer is treated as "outcome unknown", so the entry stays on the phone) |
 | D19 | After a save, a toast offers the next outstanding court | Next court is one tap away; Live keeps its scroll position (approved) |
 | D20 | Browser tests run against `wrangler dev` with a throwaway local D1 database (`scripts/e2e-server.sh`) | Real Worker, real SQL, nothing remote |
-| D21 | Confirming standings creates all four championship matches at once; SF winners and losers fill the Grand Final and Bronze automatically | No bracket admin; the organiser only starts matches |
-| D22 | A qualifying tie created by a correction freezes that competition: its unstarted matches keep their teams and cannot start until the tie is settled | Never plays a match between the wrong teams; the organiser is told why |
-| D23 | Changing the Plate entrant count rebuilds the Plate (old matches voided, with a preview) only while no Plate match has been played or started; afterwards the Plate is locked | Keeps byes and seeding right without risking played results |
-| D24 | Same-pool avoidance swaps teams within a seed level (1↔2, 3↔4 …), choosing the fewest same-pool matches, then the fewest swaps, then the lowest seeds | Byes still go to the top two/four; seeding changes as little as possible |
-| D25 | Plate matches are given courts 3–8 automatically; courts 1–2 can be borrowed by a manual move | Championship courts stay free without forbidding sensible use |
-| D26 | A team withdrawing in the finals keeps its pool place (its remaining knockout matches are walkovers); a pool-play withdrawal cannot be undone after the finals begin | Final standings and qualification stay stable |
-| D27 | Walkover results are not editable as scores; undo the withdrawal instead | A walkover is not a played result |
-| D28 | "Left" on the Plate list only records that the team went home; it does not withdraw them | Withdrawal is a separate, deliberate action |
-| D29 | The Grand Final can start before the Bronze is finished with an explicit override; Plate starts during the final need an override too | Safeguards by default, never a dead end |
-| D30 | Ending a Plate early awards no Plate winner | A partial bracket has no honest winner |
+| D21 | Confirming standings creates all four championship matches at once; SF winners and losers fill the Grand Final and Bronze automatically | No bracket admin; the organiser only starts matches (approved) |
+| D22 | A qualifying tie created by a correction freezes that competition: its unstarted matches keep their teams and cannot start until the tie is settled | Never plays a match between the wrong teams; the organiser is told why (approved) |
+| D23 | Changing the Plate entrant count rebuilds the Plate (old matches voided, with a preview) only while no Plate match has been played or started; afterwards the Plate is locked | Keeps byes and seeding right without risking played results (approved) |
+| D24 | Same-pool avoidance swaps teams within a seed level (1↔2, 3↔4 …), choosing the fewest same-pool matches, then the fewest swaps, then the lowest seeds | Byes still go to the top two/four; seeding changes as little as possible (approved) |
+| D25 | Plate matches are given courts 3–8 automatically; courts 1–2 can be borrowed by a manual move | Championship courts stay free without forbidding sensible use (approved) |
+| D26 | A team withdrawing in the finals keeps its pool place (its remaining knockout matches are walkovers); a pool-play withdrawal cannot be undone after the finals begin | Final standings and qualification stay stable (approved) |
+| D27 | Walkover results are not editable as scores; undo the withdrawal instead | A walkover is not a played result (approved) |
+| D28 | "Left" on the Plate list only records that the team went home; it does not withdraw them | Withdrawal is a separate, deliberate action (approved) |
+| D29 | The Grand Final can start before the Bronze is finished with an explicit override; Plate starts during the final need an override too | Safeguards by default, never a dead end (approved) |
+| D30 | Ending a Plate early awards no Plate winner | A partial bracket has no honest winner (approved) |
+| D31 | No authentication at all; the organiser is the only user | Organiser's decision for today's event; risk accepted. Integrity safeguards unchanged |
+| D32 | Public portal cancelled; public feed and visibility setting removed (the unused `public_visible` column stays in the database, always 0) | One application only; no migration needed on the day |
+| D33 | Practice mode reuses the existing `demo` tournament kind; the chosen mode is remembered on the phone | Isolation already enforced by the database (separate rows, one active per kind) |
+| D34 | Practice simulations run server-side as ordinary engine commands, saved as one atomic batch per tap; refused on the real tournament | Same rules as real play; fast on a phone; cannot leak into real data |
+| D35 | Resetting practice archives the old practice tournament instead of deleting it | Never silently delete data |
+| D36 | A restore creates a new copy with fresh ids, only when no tournament is open | Never overwrites; the archived original stays as it was |
+| D37 | Backup and CSV are plain download links served by the Worker | Works with any phone browser's downloads; also usable from a computer |
+| D38 | Production Worker name is random and kept out of the public repository, generated by `scripts/deploy.sh` | Hard-to-guess address without committing it |
+| D39 | Page uses `overflow-x: clip` instead of `hidden` | Keeps no sideways scrolling while letting sticky headers and the Plate summary work |
 
 ---
 
@@ -483,10 +457,10 @@ More on ranking:
 | `tests/engine/lifecycle` | Stage restrictions, scoring lock, archive, purity, round gating, early-start override, court conflicts, swaps, unavailable courts, score entry, corrections, stale screens, win-by-two, withdrawals and forfeits, reinstatement, standings confirmation and correction impact |
 | `tests/engine/simulation` | 12 seeded full pool phases (both scoring modes, corrections, withdrawals) with invariants checked after every command |
 | `tests/engine/boundaries` | The engine has no I/O or framework imports |
-| `tests/api/auth` | Every admin route without a token, wrong key, audience, issuer, expired token, non-organiser, fail-closed configuration, dev bypass scope, CSRF and content type, public read-only, security headers |
 | `tests/engine/finals` | Championship generation and progression, Grand Final safeguards and override, social pause/restore, Plate for every size 0–12 (n − 1 matches, byes, round names), seeding and same-pool avoidance, courts and conflicts, corrections with impact (keep / replace / void / rebuild), tie freeze, walkovers and double withdrawals, completion order, a 71-fixture simulation |
 | `tests/api/finals` | 71 fixtures through the API + D1 with identical state after reload; a refused correction changes nothing; stale and idempotent replays; walkovers, rebuilds and the Grand Final pause survive reloads; malformed finals commands rejected |
-| `tests/api/persistence` | Persistence after reload; **save → connection lost → retry**; save never arrived → retry; identical resubmission; key reuse; 5 simultaneous duplicates; 8 concurrent saves; stale correction; invalid scores; malformed payloads; atomic rollback on conflict; DB constraints against direct writes; full pool phase through API + D1; demo isolation; ETag/304; public page toggle |
+| `tests/api/persistence` | Persistence after reload; **save → connection lost → retry**; save never arrived → retry; identical resubmission; key reuse; 5 simultaneous duplicates; 8 concurrent saves; stale correction; invalid scores; malformed payloads; atomic rollback on conflict; DB constraints against direct writes; full pool phase through API + D1; demo isolation |
+| `tests/api/stage5` | No credentials needed; no public/session/login routes; `noindex` header; cross-site and non-JSON writes still refused; a new real tournament is empty; a whole practice tournament (71 fixtures, reloads identically); championship test straight from pool play; every practice tool refused on the real tournament, which stays unchanged; practice never alters real data; practice replay applies once; reset archives (not deletes); JSON backup and CSV at any point; restore of a finished and a mid-round tournament (identical apart from ids, history kept, idempotent, refused while a tournament is open); damaged or inconsistent backups rejected whole |
 
 | `tests/web/scores`, `tests/web/drafts` | Every quick-score option is a valid result in both modes (and win-by-two covers every valid result); typed-score parsing; draft scoping, interrupted saves, malformed storage, pruning |
 
@@ -496,7 +470,8 @@ More on ranking:
 |---|---|
 | `registration` | Create tournament; keyboard flow and focus; numbering; duplicate warnings; edit; delete (number reused); Generate → Redraw → Confirm; nothing auto-starts; back to teams; locked edits need a tick |
 | `scoring` | 4-tap entry; toast opens next court; To score filter; double tap sends one request; typed entry and invalid scores; win-by-two options and cap; correction with reason and log; rounds never auto-start; browsing rounds |
-| `resilience` | Failed save never shown as complete, survives reload, retries with one key; lost response replays without a duplicate, or clears on reload; offline banner; stale result from another device; 401 / 403 / 503 / expired-Access redirect / unreachable / loading screens |
+| `resilience` | Failed save never shown as complete, survives reload, retries with one key; lost response replays without a duplicate, or clears on reload; offline banner; stale result from another device; opens straight to the tournament (no sign-in); unreachable / loading screens |
+| `stage5` | Practice mode through the phone: marked on every screen, teams → pools → simulated round → a hand-entered score → all pools → championship → Plate (71 played) → podium; the real tournament is untouched; the mode survives a reload; reset. JSON and CSV downloads; restore from the file on the setup screen. Pinned Plate summary at 360 × 640. A new real tournament is empty |
 | `standings` | Automatic standings review; three-way tie blocks confirmation until settled; qualifiers; confirmed standings; Finals preview; withdrawal → 11–0 forfeits labelled on Live and standings, and undo; court unavailable / waiting reason / start early / move |
 | `full-pool-phase` | All 56 results entered through the UI: 4 taps each, one audit entry each, no drafts left, automatic standings review |
 | `finals` | Six full simulations: (1) no Plate; (2) full participation through the phone: 71 fixtures, podium, Plate winner, tap count; (3) 7-team Plate with a bye; (4) semi-finalist withdraws, Plate correction with preview; (5) championship first, Plate completes later; (6) pool correction that changes a qualifier rebuilds the bracket after a preview. Plus the Grand Final checklist, social pause and override |
@@ -504,16 +479,29 @@ More on ranking:
 
 Every browser test also fails on any uncaught page error.
 
-Planned for later stages: performance on a real phone and network, the public portal, and the restore procedure.
+Results at the end of Stage 5: **189/189** unit/API tests and **50/50** browser tests pass. Requested checks and where they are covered:
+
+| Check | Covered by |
+|---|---|
+| Complete 60-match tournament without the Plate | `finals` simulation 1 (browser), `stage5` API practice run before the Plate |
+| Complete 71-match tournament with all 12 Plate teams | `finals` simulation 2 (browser, 76 taps after pool play), `tests/api/finals`, `tests/api/stage5`, `stage5` browser practice run |
+| Score persistence, browser refresh recovery | `tests/api/persistence`, `resilience` |
+| Network interruption recovery, duplicate submission prevention | `resilience`, `scoring` (double tap), `tests/api/persistence` (lost response, 5 duplicates) |
+| Practice data isolation | `tests/api/stage5`, `stage5` |
+| Backup and restore | `tests/api/stage5`, `stage5` |
+| Score corrections | `scoring`, `finals` simulations 4 and 6, `tests/api/finals` |
+| Court conflict prevention | `tests/engine/lifecycle`, `tests/engine/finals`, `tests/api/persistence` (database constraints), `finals` (`noConflicts`) |
+| Mobile usability | `viewports` (320–430, tablet, desktop), all browser tests on a Pixel 7 profile |
+
+Stage 6: check on the organiser's own phone over mobile data.
 
 ---
 
 ## 10. Open items / known limitations
 
-1. **Public portal, export/restore and demo tools** are shown as "coming later" in the UI and are not functional (Stages 5–6).
-2. **The public snapshot is basic.** Stage 5 adds caching, polling behaviour, the portal itself and the public podium.
-3. **Export and restore are not built yet** (Stage 5/6). D1 Time Travel is the safety net in the meantime.
-4. **Retry limit under contention.** The write guard serialises all writes in a tournament. Under extreme contention, say dozens of simultaneous writers, a request can exhaust its 12 retries and return `409 CONFLICT`, with nothing applied, safe to retry. This is not expected with one organiser.
-5. **Not yet tried on the organiser's own phone.** Tested in Chromium with Android device emulation; a real-device check over mobile data is recommended before competition day.
-6. **Plate selection summary on long lists.** The entrant summary and Generate button sit below the team list rather than staying pinned on screen; with 12 candidates that is one scroll on a phone.
-7. **Plate after it has started.** Teams cannot be added to or removed from a Plate once a Plate match has been played or started (D23); a withdrawal is the only change and gives walkovers.
+1. **No sign-in (accepted risk, D31).** Anyone who discovers the address can change the tournament. Take the Worker offline after the event (`docs/DEPLOY.md`).
+2. **Not yet tried on the organiser's own phone.** Tested in Chromium with Android device emulation; Stage 6 includes a real-phone check over mobile data.
+3. **Retry limit under contention.** The write guard serialises all writes in a tournament. Under extreme contention, say dozens of simultaneous writers, a request can exhaust its 12 retries and return `409 CONFLICT`, with nothing applied, safe to retry. Not expected with one organiser.
+4. **Plate after it has started.** Teams cannot be added to or removed from a Plate once a Plate match has been played or started (D23); a withdrawal is the only change and gives walkovers.
+5. **Restore is a whole-tournament action.** It needs the current tournament archived first, and creates a copy; there is no partial or merge restore (by design).
+6. **Practice data accumulates.** Each practice reset archives the old practice tournament. It is small and harmless; nothing in the app lists archived tournaments.

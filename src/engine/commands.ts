@@ -75,7 +75,7 @@ export type Command =
   | { type: 'ResolveTie'; groupKey: string; orderedTeamIds: string[]; confirmImpact?: boolean }
   | { type: 'ConfirmStandings' }
   | { type: 'SetCourtStatus'; court: number; status: CourtManualStatus; note?: string | null }
-  | { type: 'UpdateSettings'; name?: string; eventDate?: string | null; scoringMode?: ScoringMode; publicVisible?: boolean; plateEnabled?: boolean }
+  | { type: 'UpdateSettings'; name?: string; eventDate?: string | null; scoringMode?: ScoringMode; plateEnabled?: boolean }
   | { type: 'ArchiveTournament'; confirmName: string };
 
 export type CommandType = Command['type'];
@@ -635,7 +635,6 @@ export function apply(input: TournamentState, command: Command, ctx: EngineConte
         if (command.scoringMode !== 'first_to_11' && command.scoringMode !== 'win_by_2') fail('INVALID_INPUT', 'Unknown scoring mode.');
         state.scoringMode = changes.scoringMode = command.scoringMode;
       }
-      if (command.publicVisible !== undefined) state.publicVisible = changes.publicVisible = Boolean(command.publicVisible);
       if (command.plateEnabled !== undefined && Boolean(command.plateEnabled) !== state.plateEnabled) {
         if (isFinalsStage(state.stage)) fail('PLATE_LOCKED', 'The finals have started. Skip or close the Wildcard Plate from the Finals tab instead.');
         state.plateEnabled = changes.plateEnabled = Boolean(command.plateEnabled);
@@ -859,5 +858,5 @@ function isIsoDate(s: unknown): s is string {
 }
 
 function settingsOf(s: TournamentState) {
-  return [s.name, s.eventDate, s.scoringMode, s.publicVisible, s.plateEnabled];
+  return [s.name, s.eventDate, s.scoringMode, s.plateEnabled];
 }

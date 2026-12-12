@@ -6,15 +6,15 @@ A mobile-first tournament manager for **The Wildcard Cup**, an annual social-but
 - cross-pool semi-finals, a Bronze playoff and a Grand Final;
 - the optional Wildcard Plate backdraw.
 
-The organiser runs everything from a phone while also playing. Participants get a read-only live page.
+The organiser runs everything from a phone while also playing. It is one application, the organiser interface: there is no sign-in and no public page.
 
-> **Status: Stage 4 complete (finals and Wildcard Plate), awaiting review.** The whole tournament (registration, pool draw, 56 pool matches, semi-finals, Bronze, Grand Final, the Plate and the results podium) can now be run from the organiser app locally. The public portal arrives in Stage 5. See [`docs/PLAN.md`](docs/PLAN.md) for the full plan, the confirmed requirements, the decision log and the progress tracker.
+> **Status: Stage 5 complete; production deployment (Stage 6) awaits approval.** The whole tournament (registration, pool draw, 56 pool matches, semi-finals, Bronze, Grand Final, the Plate and the results podium) runs from the organiser app, with practice mode, JSON/CSV backup and restore. Deployment steps, recovery and after-event removal: [`docs/DEPLOY.md`](docs/DEPLOY.md). Plan, requirements and decision log: [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Architecture at a glance
 
 ```
 src/engine/   Pure TypeScript tournament engine. No I/O; deterministic with injected time, ids and randomness.
-src/server/   Cloudflare Worker: router, Access JWT auth, input validation, D1 repository, command executor.
+src/server/   Cloudflare Worker: router, input validation, D1 repository, command executor, backup/restore.
 src/web/      React organiser app (screens, score sheet, drafts), built by Vite into dist/client and served as Worker static assets.
 migrations/   D1 schema migrations (SQL).
 tests/engine  Engine unit, property and simulation tests (Node).
@@ -26,7 +26,7 @@ tests/e2e     Playwright browser tests (phone sizes to desktop) against a local 
 
 **Request flow for a write:**
 1. `POST /api/admin/tournaments/:id/commands` with `{ idempotencyKey, command }`.
-2. The Worker verifies the Access JWT and validates the payload.
+2. The Worker checks the request is same-origin JSON and validates the payload.
 3. It loads a consistent snapshot of the tournament, and `engine.apply()` produces the new state plus audit and event records.
 4. The repository writes the difference in **one atomic D1 batch**. The first statement records the idempotency key; a trigger aborts the whole batch if the tournament changed in the meantime, and the Worker then re-reads and retries.
 5. If the same key arrives again (a retry after a lost response), the original outcome is returned and nothing is applied twice.
@@ -40,10 +40,6 @@ tests/e2e     Playwright browser tests (phone sizes to desktop) against a local 
 
 ```bash
 npm install
-```
-
-```bash
-cp .dev.vars.example .dev.vars
 ```
 
 ```bash
@@ -81,13 +77,6 @@ npm run dev:web
 - `dev:api` applies migrations to a local D1 database (stored in `.wrangler/`) and starts the Worker on port 8787.
 - `dev:web` starts Vite on port 5173 and proxies `/api` to the Worker.
 
-Locally, the organiser is signed in as `DEV_ADMIN_EMAIL` from `.dev.vars`. That bypass only works when **all** of these are true:
-- `ENVIRONMENT` is exactly `development`;
-- `DEV_ADMIN_EMAIL` is set;
-- the request host is `localhost`.
-
-Anywhere else the Worker requires a valid Cloudflare Access token, and fails closed if Access is not configured.
-
 ### Scripts
 
 | Script | Purpose |
@@ -101,18 +90,24 @@ Anywhere else the Worker requires a valid Cloudflare Access token, and fails clo
 | `npm run check` | Type-check + tests + build |
 | `npm run test:e2e` | Build, then run the Playwright browser tests against a fresh local database |
 | `npm run check:all` | `check` plus the browser tests |
+| `scripts/deploy.sh` | Production deploy to your own Cloudflare account (needs approval; see `docs/DEPLOY.md`) |
 
 ## API
 
 | Method | Path | Access |
 |---|---|---|
-| GET | `/api/health` | Public |
-| GET | `/api/public/snapshot` | Public, read-only. Live tournament only; ETag/304 |
-| GET | `/api/admin/session` | Organiser |
-| GET / POST | `/api/admin/tournaments` | Organiser: list, or create a `live`/`demo` tournament |
-| GET | `/api/admin/tournaments/:id` | Organiser: full state plus derived view (standings, courts, round progress) |
-| POST | `/api/admin/tournaments/:id/commands` | Organiser: apply one command (idempotent) |
-| GET | `/api/admin/tournaments/:id/audit` | Organiser: score audit history |
+| GET | `/api/health` | Health check |
+| GET / POST | `/api/admin/tournaments` | List, or create a `live` or `demo` (practice) tournament |
+| GET | `/api/admin/tournaments/:id` | Full state plus derived view (standings, courts, round progress, finals) |
+| POST | `/api/admin/tournaments/:id/commands` | Apply one command (idempotent) |
+| GET | `/api/admin/tournaments/:id/audit` | Score audit history |
+| GET | `/api/admin/tournaments/:id/export.json` | Complete backup (download) |
+| GET | `/api/admin/tournaments/:id/export.csv` | Results as CSV (download) |
+| POST | `/api/admin/restore` | Rebuild a backup as a new tournament (only when none is open) |
+| POST | `/api/admin/tournaments/:id/demo` | Practice tools (`teams`, `pools`, `round`, `all-pools`, `championship`, `plate`); practice tournament only |
+| POST | `/api/admin/demo/reset` | Archive the practice tournament and start a fresh one |
+
+There is no sign-in. Every write must be same-origin JSON with an idempotency key.
 
 **Commands:**
 - *Teams and setup:* `CreateTeam`, `UpdateTeam`, `DeleteTeam`, `UpdateSettings`.
@@ -120,21 +115,19 @@ Anywhere else the Worker requires a valid Cloudflare Access token, and fails clo
 - *Rounds and courts:* `StartNextRound`, `StartMatch`, `MoveMatch`, `SetCourtStatus`.
 - *Results:* `RecordScore`, `WithdrawTeam`, `ReinstateTeam`.
 - *Standings:* `ResolveTie`, `ConfirmStandings`.
+- *Finals:* `StartSemiFinals`, `GeneratePlate`, `SkipPlate`, `ClosePlate`, `StartReadyPlateMatches`.
 - *Reset:* `ArchiveTournament`.
 
 ## Security summary
 
-- The organiser signs in with Cloudflare Access (email one-time PIN). The Worker independently verifies the Access JWT on every admin request: signature, issuer, audience, expiry, and the organiser email allow-list.
-- The public API only accepts GET and contains no write code paths. Cross-origin and non-JSON writes are refused.
-- Strict security headers are set on API responses and static assets.
-- No secrets are in the repository. `.dev.vars` is git-ignored, and production values are configured as Worker variables or secrets in Stage 7.
-- Reset archives rather than deletes. Score history is append-only, enforced by database triggers.
+- **No sign-in, by the organiser's choice.** Anyone who learns the address can use the app. The production address is random, never advertised, and not indexed (`X-Robots-Tag: noindex`, `robots.txt`, meta tag). Take the Worker offline after the event (`docs/DEPLOY.md`).
+- Cross-origin and non-JSON writes are refused; every command is validated against a strict allow-list.
+- Integrity: idempotent writes, a version guard, stale-screen protection, database constraints and triggers, append-only score history.
+- Practice tools only run on practice data.
+- Strict security headers on API responses and static assets.
+- No secrets in the repository. The production config (Worker name, database id) is generated locally and git-ignored.
+- Archiving never deletes. Restoring creates a new copy and never overwrites.
 
 ## Infrastructure and cost
 
-Nothing has been deployed yet. Production deployment (Stage 7) requires explicit approval. It will use:
-- a dedicated Worker;
-- a dedicated D1 database;
-- its own configuration and secrets in your existing Cloudflare account.
-
-It will not touch any existing Cloudflare project.
+Nothing has been deployed yet. Production deployment (Stage 6) requires explicit approval. It uses one dedicated Worker on a `workers.dev` address and one dedicated D1 database in the organiser's existing paid Cloudflare account; nothing else. See [`docs/DEPLOY.md`](docs/DEPLOY.md).

@@ -14,10 +14,6 @@ export default defineConfig({
             miniflare: {
               bindings: {
                 TEST_MIGRATIONS: await readD1Migrations('./migrations'),
-                ENVIRONMENT: 'test',
-                ACCESS_TEAM_DOMAIN: 'https://wildcard-test.cloudflareaccess.com',
-                ACCESS_AUD: 'test-aud',
-                ADMIN_EMAILS: 'organiser@example.com',
               },
             },
           })),

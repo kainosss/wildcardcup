@@ -24,8 +24,8 @@ describe('lifecycle restrictions', () => {
     h.run({ type: 'ConfirmPools' });
     expectError(() => h.run({ type: 'UpdateSettings', scoringMode: 'first_to_11' }), 'SCORING_LOCKED');
     // Other settings remain editable.
-    h.run({ type: 'UpdateSettings', name: 'The Wildcard Cup 2027', publicVisible: false });
-    expect(h.state.publicVisible).toBe(false);
+    h.run({ type: 'UpdateSettings', name: 'The Wildcard Cup 2027' });
+    expect(h.state.name).toBe('The Wildcard Cup 2027');
   });
 
   it('archives only with the exact tournament name, and refuses everything afterwards', () => {

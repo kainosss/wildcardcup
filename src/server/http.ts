@@ -9,6 +9,7 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
+  'X-Robots-Tag': 'noindex, nofollow, noarchive',
 };
 
 export function withSecurityHeaders(res: Response): Response {
@@ -40,16 +41,24 @@ export class HttpError extends Error {
 
 export const MAX_BODY_BYTES = 16 * 1024;
 
-export async function readJson(request: Request): Promise<unknown> {
+export async function readJson(request: Request, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
   const type = request.headers.get('Content-Type') ?? '';
   if (!type.toLowerCase().startsWith('application/json')) {
     throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Requests must be JSON.');
   }
   const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) throw new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Request body too large.');
+  if (text.length > maxBytes) throw new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Request body too large.');
   try {
     return JSON.parse(text);
   } catch {
     throw new HttpError(400, 'BAD_JSON', 'Request body is not valid JSON.');
+  }
+}
+
+/** Rejects cross-site writes: a browser always sends Origin on cross-origin POSTs. */
+export function assertSameOrigin(request: Request): void {
+  const origin = request.headers.get('Origin');
+  if (origin && origin !== new URL(request.url).origin) {
+    throw new HttpError(403, 'CROSS_ORIGIN', 'Cross-origin requests are not allowed.');
   }
 }

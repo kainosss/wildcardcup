@@ -6,6 +6,7 @@ import { errorText, useCommand, useStore } from '../lib/store';
 import { ConfirmDialog } from '../components/Dialog';
 import { ScoreSheet } from '../components/ScoreSheet';
 import { StatusBanners, TopBar } from '../components/Shell';
+import { BackupPanel, PracticePanel } from '../components/Backup';
 
 type Section = 'menu' | 'courts' | 'history' | 'corrections' | 'settings';
 
@@ -47,7 +48,7 @@ export function MoreScreen() {
 }
 
 function Menu({ open }: { open: (s: Section) => void }) {
-  const { data, email } = useStore();
+  const { data, mode } = useStore();
   const state = data!.state;
   const view = data!.view;
   const offCourts = state.courts.filter((c) => c.manualStatus !== 'available').length;
@@ -55,10 +56,11 @@ function Menu({ open }: { open: (s: Section) => void }) {
     { s: 'courts', label: 'Courts', hint: offCourts ? `${offCourts} not available` : 'All 8 available' },
     { s: 'history', label: 'Match history', hint: `${view.progress.poolMatchesCompleted} results` },
     { s: 'corrections', label: 'Score changes', hint: 'Every entry and correction' },
-    { s: 'settings', label: 'Settings', hint: `${scoringLabel(state.scoringMode)} · public page ${state.publicVisible ? 'on' : 'off'}` },
+    { s: 'settings', label: 'Settings', hint: scoringLabel(state.scoringMode) },
   ];
   return (
     <>
+      {mode === 'demo' && <PracticePanel />}
       <ul className="menu">
         {items.map((i) => (
           <li key={i.s}>
@@ -80,16 +82,10 @@ function Menu({ open }: { open: (s: Section) => void }) {
         <dd className="num">
           {view.progress.poolMatchesCompleted}/{view.progress.poolMatchesTotal || 56}
         </dd>
-        <dt>Signed in as</dt>
-        <dd>{email}</dd>
       </dl>
 
-      <h2>Coming later</h2>
-      <ul className="plain muted" data-testid="coming-later">
-        <li>Public results page (later stage)</li>
-        <li>Export and restore a backup (later stage)</li>
-        <li>Demo tournament for practice (later stage)</li>
-      </ul>
+      <BackupPanel />
+      {mode !== 'demo' && <PracticePanel />}
 
       <DangerZone />
     </>
@@ -347,7 +343,6 @@ function SettingsSection() {
   const [name, setName] = useState(state.name);
   const [date, setDate] = useState(state.eventDate ?? '');
   const save = useCommand();
-  const toggle = useCommand();
   const scoringLocked = !['registration', 'pool_draw'].includes(state.stage);
   const scoring = useCommand();
 
@@ -388,20 +383,6 @@ function SettingsSection() {
         {scoring.error && <p className="field-error">{scoring.error.message}</p>}
       </section>
 
-      <section className="panel">
-        <h2 style={{ marginTop: 0 }}>Public results page</h2>
-        <label className="row toggle">
-          <input
-            type="checkbox"
-            checked={state.publicVisible}
-            disabled={toggle.busy}
-            onChange={(e) => void toggle.exec({ type: 'UpdateSettings', publicVisible: e.target.checked })}
-          />
-          <span>Show results publicly</span>
-        </label>
-        <p className="hint">The public page itself is built in a later stage. It will show player names and results only.</p>
-        {toggle.error && <p className="field-error">{toggle.error.message}</p>}
-      </section>
     </>
   );
 }
@@ -414,7 +395,7 @@ function DangerZone() {
   return (
     <section className="danger-zone" aria-label="Danger zone">
       <h2>Danger zone</h2>
-      <p>Archiving ends this tournament and hides it. Results are kept in the database but you start again from scratch.</p>
+      <p>Archiving ends this tournament and hides it. Nothing is deleted: results stay in the database, and a backup can be restored as a new copy.</p>
       <button className="btn danger block" onClick={() => setOpen(true)}>
         Archive tournament…
       </button>

@@ -42,7 +42,6 @@ const SPECS: Record<Command['type'], Spec> = {
     name: opt('string'),
     eventDate: opt('string|null'),
     scoringMode: opt('string'),
-    publicVisible: opt('boolean'),
     plateEnabled: opt('boolean'),
   },
   ArchiveTournament: { confirmName: req('string') },

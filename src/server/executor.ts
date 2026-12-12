@@ -1,6 +1,6 @@
 // Runs one organiser command: idempotency lookup → load → engine → guarded atomic batch.
 
-import { apply, buildView, cryptoRandomInt, EngineError, type Command, type TournamentState } from '../engine';
+import { apply, buildView, cryptoRandomInt, EngineError, type Command, type CommandResult as EngineResult, type EngineContext, type TournamentState } from '../engine';
 import { HttpError } from './http';
 import { buildPersistBatch, findMutation, loadState } from './repo';
 
@@ -26,20 +26,37 @@ export class CommandFailed extends Error {
 const MAX_ATTEMPTS = 12;
 const backoff = (attempt: number) => new Promise((r) => setTimeout(r, Math.min(200, 5 * 2 ** attempt) * (0.5 + Math.random())));
 
-export async function executeCommand(
+export const ACTOR = 'organiser';
+
+export function executeCommand(
   db: D1Database,
   tournamentId: string,
   command: Command,
   idempotencyKey: string,
-  actor: string,
   newId: () => string = () => crypto.randomUUID(),
 ): Promise<CommandResponse> {
+  return executeChange(db, tournamentId, command.type, idempotencyKey, (state, ctx) => apply(state, command, ctx), newId);
+}
+
+/**
+ * Applies a change produced by the pure engine (one command, or a practice-mode run of
+ * several) and persists it as ONE atomic, idempotent, version-guarded batch.
+ */
+export async function executeChange(
+  db: D1Database,
+  tournamentId: string,
+  commandType: string,
+  idempotencyKey: string,
+  change: (state: TournamentState, ctx: EngineContext) => Pick<EngineResult, 'state' | 'audit' | 'events' | 'outcome' | 'changed'>,
+  newId: () => string = () => crypto.randomUUID(),
+): Promise<CommandResponse> {
+  const actor = ACTOR;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     if (attempt > 1) await backoff(attempt);
     // 1. Already applied? Return the original outcome (never apply twice).
     const prior = await findMutation(db, idempotencyKey);
     if (prior) {
-      if (prior.tournament_id !== tournamentId || prior.command_type !== command.type) {
+      if (prior.tournament_id !== tournamentId || prior.command_type !== commandType) {
         throw new HttpError(409, 'IDEMPOTENCY_KEY_REUSED', 'This request key was already used for a different action.');
       }
       const stored = JSON.parse(prior.response ?? '{}') as { outcome?: Record<string, unknown>; version?: number };
@@ -52,7 +69,7 @@ export async function executeCommand(
     const now = new Date().toISOString();
     let result;
     try {
-      result = apply(before, command, { now, newId, randomInt: cryptoRandomInt });
+      result = change(before, { now, newId, randomInt: cryptoRandomInt });
     } catch (e) {
       if (e instanceof EngineError) throw new CommandFailed(e);
       throw e;
@@ -75,7 +92,7 @@ export async function executeCommand(
           actor,
           now,
           idempotencyKey,
-          commandType: command.type,
+          commandType,
           response,
         }),
       );

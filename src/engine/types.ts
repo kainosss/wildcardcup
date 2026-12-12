@@ -101,7 +101,6 @@ export interface TournamentState {
   scoringMode: ScoringMode;
   currentRound: number | null;
   standingsConfirmedHash: string | null;
-  publicVisible: boolean;
   plateEnabled: boolean;
   plateStatus: PlateStatus;
   /** Increments each time the Plate bracket is (re)built, so slots stay unique. */

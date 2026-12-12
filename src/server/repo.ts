@@ -48,7 +48,6 @@ export async function loadState(db: D1Database, tournamentId: string): Promise<T
     scoringMode: tr.scoring_mode as TournamentState['scoringMode'],
     currentRound: num(tr.current_round),
     standingsConfirmedHash: str(tr.standings_confirmed_hash),
-    publicVisible: tr.public_visible === 1,
     plateEnabled: tr.plate_enabled === 1,
     plateStatus: tr.plate_status as TournamentState['plateStatus'],
     plateGeneration: Number(tr.plate_generation),
@@ -154,7 +153,7 @@ export function buildPersistBatch(db: D1Database, p: PersistInput): D1PreparedSt
     db
       .prepare(
         `UPDATE tournaments SET name = ?, event_date = ?, stage = ?, scoring_mode = ?, current_round = ?,
-           standings_confirmed_hash = ?, public_visible = ?, plate_enabled = ?, plate_status = ?, plate_generation = ?,
+           standings_confirmed_hash = ?, plate_enabled = ?, plate_status = ?, plate_generation = ?,
            archived_at = ?, version = version + 1
          WHERE id = ? AND version = ?`,
       )
@@ -165,7 +164,6 @@ export function buildPersistBatch(db: D1Database, p: PersistInput): D1PreparedSt
         after.scoringMode,
         after.currentRound,
         after.standingsConfirmedHash,
-        after.publicVisible ? 1 : 0,
         after.plateEnabled ? 1 : 0,
         after.plateStatus,
         after.plateGeneration,
@@ -329,22 +327,26 @@ function teamRow(t: Team): string {
   return JSON.stringify([t.number, t.name, t.pool, t.poolSlot, t.withdrawnAt, t.withdrawalReason, Boolean(t.withdrawnInFinals)]);
 }
 
-export async function insertTournament(db: D1Database, t: TournamentState): Promise<void> {
-  await db.batch([
+export function insertTournamentStatements(db: D1Database, t: TournamentState): D1PreparedStatement[] {
+  return [
     db
       .prepare(
         `INSERT INTO tournaments (id, kind, name, event_date, stage, scoring_mode, current_round, standings_confirmed_hash,
            public_visible, plate_enabled, plate_status, plate_generation, version, created_at, archived_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, ?, NULL)`,
       )
       .bind(
         t.id, t.kind, t.name, t.eventDate, t.stage, t.scoringMode, t.currentRound, t.standingsConfirmedHash,
-        t.publicVisible ? 1 : 0, t.plateEnabled ? 1 : 0, t.plateStatus, t.plateGeneration, t.createdAt,
+        t.plateEnabled ? 1 : 0, t.plateStatus, t.plateGeneration, t.createdAt,
       ),
     ...t.courts.map((c) =>
       db.prepare('INSERT INTO courts (tournament_id, number, manual_status, note) VALUES (?, ?, ?, ?)').bind(t.id, c.number, c.manualStatus, c.note),
     ),
-  ]);
+  ];
+}
+
+export async function insertTournament(db: D1Database, t: TournamentState): Promise<void> {
+  await db.batch(insertTournamentStatements(db, t));
 }
 
 export async function listTournaments(db: D1Database) {
@@ -365,9 +367,9 @@ export async function listTournaments(db: D1Database) {
 
 export async function activeTournament(db: D1Database, kind: TournamentKind) {
   return db
-    .prepare('SELECT id, version, public_visible FROM tournaments WHERE kind = ? AND archived_at IS NULL')
+    .prepare('SELECT id, version FROM tournaments WHERE kind = ? AND archived_at IS NULL')
     .bind(kind)
-    .first<{ id: string; version: number; public_visible: number }>();
+    .first<{ id: string; version: number }>();
 }
 
 export async function listAudit(db: D1Database, tournamentId: string) {
@@ -383,5 +385,16 @@ export async function listAudit(db: D1Database, tournamentId: string) {
     reason: str(a.reason),
     actor: String(a.actor),
     createdAt: String(a.created_at),
+  }));
+}
+
+export async function listEvents(db: D1Database, tournamentId: string) {
+  const r = await db.prepare('SELECT * FROM event_log WHERE tournament_id = ? ORDER BY id').bind(tournamentId).all<Row>();
+  return r.results.map((e) => ({
+    id: Number(e.id),
+    type: String(e.type),
+    payload: JSON.parse(String(e.payload)) as unknown,
+    actor: String(e.actor),
+    createdAt: String(e.created_at),
   }));
 }

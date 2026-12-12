@@ -1,53 +1,28 @@
 import { env } from 'cloudflare:workers';
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import { expect } from 'vitest';
 import { createApp } from '../../src/server/app';
 import type { Env } from '../../src/server/env';
 
 export const ORIGIN = 'https://cup.example.org';
-export const TEAM = 'https://wildcard-test.cloudflareaccess.com';
-export const AUD = 'test-aud';
-export const ADMIN = 'organiser@example.com';
 
-const keyPair = await generateKeyPair('RS256');
-const otherPair = await generateKeyPair('RS256');
-const jwk: JWK = { ...(await exportJWK(keyPair.publicKey)), kid: 'k1', alg: 'RS256' };
-const jwks = createLocalJWKSet({ keys: [jwk] });
-
-export const app = createApp({ keys: () => jwks });
+export const app = createApp();
 export const testEnv = env as unknown as Env;
 
-export async function token(opts: { email?: string; aud?: string; iss?: string; exp?: string | number; other?: boolean } = {}) {
-  return new SignJWT({ email: opts.email ?? ADMIN })
-    .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
-    .setIssuer(opts.iss ?? TEAM)
-    .setAudience(opts.aud ?? AUD)
-    .setIssuedAt()
-    .setExpirationTime(opts.exp ?? '1h')
-    .sign(opts.other ? otherPair.privateKey : keyPair.privateKey);
-}
-
-let adminToken: string | null = null;
-
 export interface CallOptions {
-  auth?: string | null; // JWT; null = none; undefined = valid admin
   headers?: Record<string, string>;
-  env?: Partial<Env>;
   origin?: string;
 }
 
 export async function call(method: string, path: string, body?: unknown, opts: CallOptions = {}) {
-  adminToken ??= await token();
   const headers: Record<string, string> = { ...(opts.headers ?? {}) };
-  const auth = opts.auth === undefined ? adminToken : opts.auth;
-  if (auth) headers['Cf-Access-Jwt-Assertion'] = auth;
   if (body !== undefined) headers['Content-Type'] ??= 'application/json';
   const res = await app(
     new Request(`${opts.origin ?? ORIGIN}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }),
-    { ...testEnv, ...(opts.env ?? {}) },
+    testEnv,
   );
   const text = await res.text();
-  return { status: res.status, headers: res.headers, body: text ? JSON.parse(text) : null };
+  const type = res.headers.get('Content-Type') ?? '';
+  return { status: res.status, headers: res.headers, text, body: text && type.includes('json') ? JSON.parse(text) : null };
 }
 
 let keySeq = 0;

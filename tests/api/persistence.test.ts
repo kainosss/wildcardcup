@@ -281,40 +281,7 @@ describe('full pool phase through the API and database', () => {
   });
 });
 
-describe('demo isolation and public snapshot', () => {
-  it('never exposes demo data and serves 304 when nothing changed', async () => {
-    const demo = await createTournament('demo');
-    await ok(demo, { type: 'CreateTeam', player1: 'Demo', player2: 'Only' });
-    const none = await call('GET', '/api/public/snapshot', undefined, { auth: null });
-    expect(none.status).toBe(404);
-
-    const live = await createTournament('live');
-    await ok(live, { type: 'CreateTeam', player1: 'Real', player2: 'Player' });
-    const snap = await call('GET', '/api/public/snapshot', undefined, { auth: null });
-    expect(snap.status).toBe(200);
-    expect(JSON.stringify(snap.body)).not.toContain('Demo');
-    expect(snap.body.snapshot.teams.map((t: { label: string }) => t.label)).toEqual(['Real & Player']);
-    // Organiser-only data is not exposed.
-    expect(JSON.stringify(snap.body)).not.toMatch(/nameKey|standingsConfirmedHash|actor|organiser@/);
-
-    const etag = snap.headers.get('ETag')!;
-    const same = await call('GET', '/api/public/snapshot', undefined, { auth: null, headers: { 'If-None-Match': etag } });
-    expect(same.status).toBe(304);
-    await ok(live, { type: 'CreateTeam', player1: 'Second', player2: 'Team' });
-    const changed = await call('GET', '/api/public/snapshot', undefined, { auth: null, headers: { 'If-None-Match': etag } });
-    expect(changed.status).toBe(200);
-
-    // Demo activity does not change the live tournament's version or snapshot.
-    const v = (await getState(live)).state.version;
-    await ok(demo, { type: 'CreateTeam', player1: 'Another', player2: 'Pair' });
-    expect((await getState(live)).state.version).toBe(v);
-
-    // The organiser can hide the public page without affecting administration.
-    await ok(live, { type: 'UpdateSettings', publicVisible: false });
-    expect((await call('GET', '/api/public/snapshot', undefined, { auth: null })).status).toBe(404);
-    await ok(live, { type: 'CreateTeam', player1: 'Still', player2: 'Works' });
-  });
-
+describe('demo isolation', () => {
   it('commands against a demo tournament cannot touch the live one', async () => {
     const live = await createTournament('live');
     const demo = await createTournament('demo');

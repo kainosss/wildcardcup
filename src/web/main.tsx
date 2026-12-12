@@ -1,4 +1,4 @@
-// Organiser app entry: auth/loading states, then the five-tab mobile shell.
+// Organiser app entry: loading / setup states, then the five-tab mobile shell. No sign-in.
 import { StrictMode, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
@@ -10,6 +10,7 @@ import { TeamsScreen } from './screens/Teams';
 import { PoolsScreen } from './screens/Pools';
 import { FinalsScreen } from './screens/Finals';
 import { MoreScreen } from './screens/More';
+import { RestoreButton } from './components/Backup';
 
 function StateScreen({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
@@ -21,7 +22,7 @@ function StateScreen({ title, children }: { title: string; children?: React.Reac
 }
 
 function SetupScreen() {
-  const { createTournament, email } = useStore();
+  const { createTournament, setMode } = useStore();
   const [name, setName] = useState('The Wildcard Cup');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -55,7 +56,15 @@ function SetupScreen() {
           {busy ? 'Creating…' : 'Create and add teams'}
         </button>
       </form>
-      {email && <p className="muted">Signed in as {email}</p>}
+      <section className="panel" style={{ textAlign: 'left' }}>
+        <h2 style={{ marginTop: 0 }}>Other options</h2>
+        <div className="stack">
+          <button className="btn block" onClick={() => void setMode('demo')}>
+            Practise first (practice mode)
+          </button>
+          <RestoreButton />
+        </div>
+      </section>
     </main>
   );
 }
@@ -74,27 +83,6 @@ function App() {
   switch (phase) {
     case 'loading':
       return <StateScreen title="Loading…" />;
-    case 'signed-out':
-      return (
-        <StateScreen title="Signed out">
-          <p>Your sign-in has expired. Unsaved scores stay on this phone.</p>
-          <button className="btn primary big" onClick={() => window.location.reload()}>
-            Sign in again
-          </button>
-        </StateScreen>
-      );
-    case 'forbidden':
-      return (
-        <StateScreen title="No access">
-          <p>This account isn't allowed to run the tournament.</p>
-        </StateScreen>
-      );
-    case 'not-configured':
-      return (
-        <StateScreen title="Not set up yet">
-          <p>Organiser sign-in isn't configured on this server.</p>
-        </StateScreen>
-      );
     case 'unreachable':
       return (
         <StateScreen title="Can't reach the server">

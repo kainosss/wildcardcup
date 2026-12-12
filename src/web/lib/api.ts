@@ -64,24 +64,18 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       signal: ctrl.signal,
       credentials: 'same-origin',
       cache: 'no-store',
-      // An expired Access session answers with a redirect to the sign-in page; never follow it silently.
-      redirect: 'manual',
     });
   } catch {
     throw new NetworkError();
   } finally {
     clearTimeout(timer);
   }
-  if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
-    throw new ApiError(401, { code: 'UNAUTHENTICATED', message: 'Your sign-in has expired. Reload to sign in again.' });
-  }
   let parsed: unknown = null;
   try {
     parsed = await res.json();
   } catch {
-    // An HTML page here usually means Cloudflare Access wants a fresh sign-in.
-    if (res.ok || res.status === 302 || res.redirected) throw new ApiError(401, { code: 'UNAUTHENTICATED', message: 'Please sign in again.' });
-    throw new NetworkError('The server sent an unexpected response.');
+    // Not our API answering (a captive Wi-Fi page, a proxy error…): the outcome is unknown.
+    throw new NetworkError('The server sent an unexpected response. Your entry is kept on this phone.');
   }
   if (!res.ok) {
     const err = (parsed as { error?: ApiErrorBody })?.error ?? { code: 'HTTP_' + res.status, message: `Request failed (${res.status}).` };
@@ -91,12 +85,16 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 
 export const api = {
-  session: () => request<{ email: string; via: string }>('GET', '/api/admin/session'),
   tournaments: () => request<{ tournaments: TournamentSummary[] }>('GET', '/api/admin/tournaments').then((r) => r.tournaments),
   create: (kind: 'live' | 'demo', name?: string) => request<Loaded>('POST', '/api/admin/tournaments', { kind, name }),
   load: (id: string) => request<Loaded>('GET', `/api/admin/tournaments/${encodeURIComponent(id)}`),
   command: (id: string, command: Command, idempotencyKey: string) =>
     request<CommandResult>('POST', `/api/admin/tournaments/${encodeURIComponent(id)}/commands`, { idempotencyKey, command }),
+  practice: (id: string, action: string, idempotencyKey: string) =>
+    request<CommandResult>('POST', `/api/admin/tournaments/${encodeURIComponent(id)}/demo`, { idempotencyKey, action }),
+  resetPractice: (idempotencyKey: string) => request<Loaded>('POST', '/api/admin/demo/reset', { idempotencyKey }),
+  restore: (backup: unknown, idempotencyKey: string) => request<Loaded & { replayed: boolean }>('POST', '/api/admin/restore', { idempotencyKey, backup }),
+  exportUrl: (id: string, format: 'json' | 'csv') => `/api/admin/tournaments/${encodeURIComponent(id)}/export.${format}`,
   audit: (id: string) =>
     request<{ audit: AuditEntry[] }>('GET', `/api/admin/tournaments/${encodeURIComponent(id)}/audit`).then((r) => r.audit),
 };
