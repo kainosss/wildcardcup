@@ -720,7 +720,6 @@ p {
   max-height: 94dvh;
   overflow-y: auto;
   background: var(--bg);
-  border-top: 3px solid var(--text);
   border-radius: 12px 12px 0 0;
   padding: 12px 14px calc(14px + var(--safe-b));
   overscroll-behavior: contain;
