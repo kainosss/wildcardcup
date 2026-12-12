@@ -8,17 +8,19 @@ A mobile-first tournament manager for **The Wildcard Cup**, an annual social-but
 
 The organiser runs everything from a phone while also playing. Participants get a read-only live page.
 
-> **Status: Stage 2 complete (foundation and tournament engine).** The organiser UI arrives in Stage 3. See [`docs/PLAN.md`](docs/PLAN.md) for the full plan, the confirmed requirements, the decision log and the progress tracker.
+> **Status: Stage 3 complete (mobile organiser interface), awaiting review.** Finals and the Plate arrive in Stage 4. See [`docs/PLAN.md`](docs/PLAN.md) for the full plan, the confirmed requirements, the decision log and the progress tracker.
 
 ## Architecture at a glance
 
 ```
 src/engine/   Pure TypeScript tournament engine. No I/O; deterministic with injected time, ids and randomness.
 src/server/   Cloudflare Worker: router, Access JWT auth, input validation, D1 repository, command executor.
-src/web/      React single-page app (Stage 3+), built by Vite into dist/client and served as Worker static assets.
+src/web/      React organiser app (screens, score sheet, drafts), built by Vite into dist/client and served as Worker static assets.
 migrations/   D1 schema migrations (SQL).
 tests/engine  Engine unit, property and simulation tests (Node).
 tests/api     API + real D1 integration tests, run inside the Workers runtime (Miniflare).
+tests/web     Unit tests for the web app's score options and unsaved-entry storage.
+tests/e2e     Playwright browser tests (phone sizes to desktop) against a local Worker and a throwaway D1 database.
 ```
 
 **Request flow for a write:**
@@ -48,6 +50,20 @@ npm run check
 ```
 
 `npm run check` runs type-checking, all tests and the production build.
+
+### Try the organiser app locally
+
+The quickest way to click through the app is to build it and let the Worker serve it:
+
+```bash
+npm run build
+```
+
+```bash
+npm run dev:api
+```
+
+Then open http://localhost:8787/ (use your browser's device toolbar for a phone-sized view). You start at "New tournament"; everything is stored in a local database under `.wrangler/`.
 
 ### Local development
 
@@ -82,8 +98,10 @@ Anywhere else the Worker requires a valid Cloudflare Access token, and fails clo
 | `npm run build` | Production build of the web app into `dist/client` |
 | `npm run db:migrate:local` | Apply migrations to the local D1 database |
 | `npm run check` | Type-check + tests + build |
+| `npm run test:e2e` | Build, then run the Playwright browser tests against a fresh local database |
+| `npm run check:all` | `check` plus the browser tests |
 
-## API (Stage 2)
+## API
 
 | Method | Path | Access |
 |---|---|---|

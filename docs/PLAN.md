@@ -1,6 +1,6 @@
 # The Wildcard Cup — Plan, Requirements & Progress
 
-**Current status:** Stage 2 (Foundation & Tournament Engine) is complete and awaiting organiser review. Stage 3 has not started.
+**Current status:** Stage 3 (Mobile Organiser Interface) is complete and awaiting organiser review. Stage 4 has not started.
 
 This document is the single source of truth for:
 - confirmed requirements;
@@ -17,8 +17,8 @@ Keep it updated at the end of every stage.
 | Stage | Scope | Status |
 |---|---|---|
 | 1 | Planning & architecture | ✅ Approved |
-| 2 | Foundation, database, auth, engine (teams, draw, fixtures, courts, scoring, standings, withdrawals, corrections), API, tests | ✅ Complete, awaiting review |
-| 3 | Mobile organiser UI: design system, navigation, Teams, Pool draw, Live dashboard, court cards, score sheet, rounds, standings | ⏳ Not started |
+| 2 | Foundation, database, auth, engine (teams, draw, fixtures, courts, scoring, standings, withdrawals, corrections), API, tests | ✅ Approved |
+| 3 | Mobile organiser UI: navigation, setup, Teams, Pool draw, Live dashboard, court cards, score sheet, drafts, rounds, standings, ties, corrections, courts, More | ✅ Complete, awaiting review |
 | 4 | Finals & Wildcard Plate: championship, Bronze → Grand Final stage, plate 0–12 entrants, social play, court overview, safe corrections | ⏳ |
 | 5 | Public portal: snapshot, search, QR, polling, podium | ⏳ (basic snapshot endpoint exists) |
 | 6 | Demo mode tooling and full end-to-end / mobile / performance testing | ⏳ (demo isolation exists at data level) |
@@ -74,6 +74,21 @@ Keep it updated at the end of every stage.
 - [x] Pool play ends automatically after the 56th result; standings confirmation is then required.
 - [x] Basic public snapshot: live tournament only, ETag/304, can be hidden.
 - [x] 135 automated tests (see §9).
+
+### Stage 3 — delivered
+
+- [x] **App shell:** sign-in / loading / error states, tournament creation, bottom navigation (Live · Teams · Pools · Finals · More), Live as the default once pools are confirmed (Teams before).
+- [x] **Teams:** setup summary and editing (name, date, scoring); Player 1 → Player 2 → Enter saves and returns to Player 1; automatic numbering; 12/16 progress; live duplicate warnings; edit; delete before confirmation; spelling fixes after confirmation need an explicit tick; withdraw (with reason and forfeit explanation) and undo.
+- [x] **Pool draw:** Generate, Redraw, Back to teams, Confirm (dialog explains the lock and the 56 fixtures). Nothing starts until Start Round 1.
+- [x] **Live:** Round N of 7, X/8 this round, pool X/56 and a progress bar in a sticky header; All courts / To score filter; 8 court cards (pool, players, status, scores, winner); completed cards muted; Start Round N only when the round is complete; browse previous / upcoming rounds; start an eligible match early; automatic standings-review panel after result 56.
+- [x] **Score sheet:** pick winner → tap loser's score → Save (both scoring modes); typed entry with numeric keyboard and Enter-to-advance; invalid scores explained and unsaveable; no confirmation for routine saves; double-tap safe; closes only after the server confirms; toast offers the next court in one tap.
+- [x] **Unsaved entries:** drafts in localStorage scoped by tournament and match, with the idempotency key kept across retries and reloads; "Not saved" cards; banner with Retry all; offline banner; lost-response reconciliation; stale-match handling (another device) without silent overwrite.
+- [x] **Standings:** Pool A / Pool B tables (#, team, P, W, L, PF, PA, +/−); Q highlight; Provisional / Final; T-positions; withdrawn rows last and struck through; forfeit counts; tie panel to set the order; Confirm final standings (blocked while a qualifying tie is unsettled).
+- [x] **Corrections:** shows the saved result, optional reason, impact summary (Now / After) when confirmed standings would change; Score changes log (corrections and forfeits, or everything).
+- [x] **Courts (More):** Available / Social / Unavailable per court; move a match (swaps with the match there); start early; every refusal explained.
+- [x] **More:** courts, match history (tap to correct), score changes, settings (name, date, scoring lock, public page toggle), status, "coming later" list, separate danger zone (archive requires typing the name).
+- [x] **Finals tab:** honest placeholder showing the semi-final pairing; no bracket yet.
+- [x] **Tests:** 36 Playwright tests on a Pixel 7 profile plus 320/360/390/430/tablet/desktop; a 56-match pool phase entered through the UI; unit tests for score options and drafts.
 
 ---
 
@@ -242,7 +257,7 @@ Keep it updated at the end of every stage.
 | Kind | Packages |
 |---|---|
 | Runtime | `jose` (JWT verification), `react`, `react-dom` |
-| Development | `typescript`, `vite`, `@vitejs/plugin-react`, `wrangler`, `vitest`, `@cloudflare/vitest-plugin`, `@cloudflare/workers-types`, `@types/react*` |
+| Development | `typescript`, `vite`, `@vitejs/plugin-react`, `wrangler`, `vitest`, `@cloudflare/vitest-plugin`, `@cloudflare/workers-types`, `@types/react*`, `@playwright/test` (pinned to the preinstalled browser) |
 
 No router framework, ORM, state library, UI kit or third-party service.
 
@@ -391,17 +406,25 @@ More on ranking:
 | # | Decision | Reason |
 |---|---|---|
 | D1 | Worker + D1 + React SPA, not Next.js | No SSR needed; simpler, faster, fewer moving parts (approved) |
-| D2 | Hand-written router instead of Hono | Seven routes; one fewer dependency; easier to audit |
-| D3 | Plain Vite build served as Worker static assets; Vite proxies `/api` in dev | The Cloudflare Vite plugin's new major version needs a separate config format; plain Vite + Wrangler is simpler |
+| D2 | Hand-written router instead of Hono | Seven routes; one fewer dependency; easier to audit (approved) |
+| D3 | Plain Vite build served as Worker static assets; Vite proxies `/api` in dev | The Cloudflare Vite plugin's new major version needs a separate config format; plain Vite + Wrangler is simpler (approved) |
 | D4 | Diff-based persistence of engine state, rather than hand-written per-command SQL | One generic, well-tested write path; the engine stays pure |
 | D5 | Global tournament version as the concurrency guard, plus per-match `revision` for stale screens | Simple and correct for one organiser; retries make concurrent saves transparent |
-| D6 | Withdrawn teams ranked below all active teams | Positions of eligible teams stay contiguous for qualification and Plate seeding |
-| D7 | Pool play → standings review happens automatically on the 56th result | Saves a tap; corrections remain possible |
-| D8 | Order-preserving corrections keep standings confirmed (auto re-confirmed and logged) | Avoids needless re-confirmation; any order change still requires explicit confirmation |
+| D6 | Withdrawn teams ranked below all active teams | Positions of eligible teams stay contiguous for qualification and Plate seeding (approved) |
+| D7 | Pool play → standings review happens automatically on the 56th result | Saves a tap; corrections remain possible (approved) |
+| D8 | Order-preserving corrections keep standings confirmed (auto re-confirmed and logged) | Avoids needless re-confirmation; any order change still requires explicit confirmation (approved) |
 | D9 | `grand_final` is a dedicated stage in the schema now | Confirmed requirement; avoids a later migration |
 | D10 | Player-name edits after play starts need `confirmLockedEdit` and are logged | Prevents accidental membership changes while allowing typo fixes |
 | D11 | Scores outside 0–15 are rejected by the database too | The cap of 15 makes this a hard invariant |
 | D12 | `@cloudflare/vitest-plugin`, the renamed pool-workers package, runs API tests in the real Workers runtime with real local D1 | Tests exercise real SQL, constraints and batch atomicity |
+| D13 | No routing library in the web app either: five tabs as `/admin/<tab>` with the History API | Five fixed screens; no dependency (approved with D2) |
+| D14 | Plain, high-contrast design with system fonts, big numbers and no decorative visuals | Organiser's request: simple to read outdoors; no font download |
+| D15 | Score entry = pick winner, then loser's score (one tap each); typed entry as a fallback | Every valid result is fixed by the winner and the loser's score: 4 taps per result |
+| D16 | No confirmation dialog for routine saves; the sheet closes only after the server confirms | Speed without ever showing an unconfirmed result |
+| D17 | Unsaved entries stored in localStorage per tournament, with their idempotency key; an interrupted "saving" entry reloads as "not saved" | A retry after a lost response can only resolve to the single result the server already has |
+| D18 | API calls use `redirect: 'manual'` and treat redirects or HTML as "signed out" | An expired Cloudflare Access session must never be mistaken for success or a network error |
+| D19 | After a save, a toast offers the next outstanding court | Next court is one tap away; Live keeps its scroll position |
+| D20 | Browser tests run against `wrangler dev` with a throwaway local D1 database (`scripts/e2e-server.sh`) | Real Worker, real SQL, nothing remote |
 
 ---
 
@@ -422,15 +445,32 @@ More on ranking:
 | `tests/api/auth` | Every admin route without a token, wrong key, audience, issuer, expired token, non-organiser, fail-closed configuration, dev bypass scope, CSRF and content type, public read-only, security headers |
 | `tests/api/persistence` | Persistence after reload; **save → connection lost → retry**; save never arrived → retry; identical resubmission; key reuse; 5 simultaneous duplicates; 8 concurrent saves; stale correction; invalid scores; malformed payloads; atomic rollback on conflict; DB constraints against direct writes; full pool phase through API + D1; demo isolation; ETag/304; public page toggle |
 
-Planned for later stages: Playwright mobile end-to-end, network interruption in the browser, performance, all Plate sizes, finals, and the restore procedure.
+| `tests/web/scores`, `tests/web/drafts` | Every quick-score option is a valid result in both modes (and win-by-two covers every valid result); typed-score parsing; draft scoping, interrupted saves, malformed storage, pruning |
+
+`npm run test:e2e` builds the app and runs Playwright against a fresh local database (Pixel 7 profile unless noted).
+
+| Suite | What it proves |
+|---|---|
+| `registration` | Create tournament; keyboard flow and focus; numbering; duplicate warnings; edit; delete (number reused); Generate → Redraw → Confirm; nothing auto-starts; back to teams; locked edits need a tick |
+| `scoring` | 4-tap entry; toast opens next court; To score filter; double tap sends one request; typed entry and invalid scores; win-by-two options and cap; correction with reason and log; rounds never auto-start; browsing rounds |
+| `resilience` | Failed save never shown as complete, survives reload, retries with one key; lost response replays without a duplicate, or clears on reload; offline banner; stale result from another device; 401 / 403 / 503 / expired-Access redirect / unreachable / loading screens |
+| `standings` | Automatic standings review; three-way tie blocks confirmation until settled; qualifiers; confirmed standings; Finals preview; withdrawal → 11–0 forfeits labelled on Live and standings, and undo; court unavailable / waiting reason / start early / move |
+| `full-pool-phase` | All 56 results entered through the UI: 4 taps each, one audit entry each, no drafts left, automatic standings review |
+| `viewports` | 320, 360, 390, 430, tablet, desktop: no sideways scrolling on any screen, tap targets ≥ 40 px, inputs ≥ 16 px (no zoom); screenshots in `docs/screenshots/` |
+
+Every browser test also fails on any uncaught page error.
+
+Planned for later stages: performance on a real phone and network, all Plate sizes, finals, and the restore procedure.
 
 ---
 
 ## 10. Open items / known limitations
 
-1. **The organiser UI does not exist yet** (Stage 3). The web app is a placeholder that checks API health.
+1. **Finals, Plate, public portal, export/restore and demo tools** are shown as "coming later" in the UI and are not functional (Stages 4–6).
 2. **Pool corrections during the finals stages** are refused for now. Stage 4 adds impact handling for brackets.
 3. **The public snapshot is basic.** Stage 5 adds caching, polling behaviour and the portal itself.
 4. **Export and restore are not built yet** (Stage 5/6). D1 Time Travel is the safety net in the meantime.
 5. **Retry limit under contention.** The write guard serialises all writes in a tournament. Under extreme contention, say dozens of simultaneous writers, a request can exhaust its 12 retries and return `409 CONFLICT`, with nothing applied, safe to retry. This is not expected with one organiser.
 6. **Grand Final stage.** `grand_final` exists in the schema; its behaviour (pausing other courts) is defined in Stage 4.
+7. **Not yet tried on the organiser's own phone.** Tested in Chromium with Android device emulation; a real-device check over mobile data is recommended before competition day.
+8. **Score sheet on very short screens.** At 320 × 640 the sheet is taller than the screen, so its court heading scrolls out of view once a score is picked; the Save button stays visible (tested).
