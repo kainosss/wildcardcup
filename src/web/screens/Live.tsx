@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { isFinalsStage, startBlocker, type Match, type Team, type TournamentState } from '../../engine';
+import { isFinalsStage, matchScoreRule, startBlocker, type Match, type Team, type TournamentState } from '../../engine';
 import { LiveFinals } from './LiveFinals';
 import { NetworkError } from '../lib/api';
 import type { ScoreDraft } from '../lib/drafts';
-import { players, STAGE_LABEL } from '../lib/labels';
+import { players, scoringLabel, STAGE_LABEL } from '../lib/labels';
 import type { Route } from '../lib/router';
 import { errorText, useCommand, useStore } from '../lib/store';
 import { ScoreSheet } from '../components/ScoreSheet';
@@ -303,6 +303,7 @@ export function CourtCard({
         <div className="court-meta">
           {m.pool && <span className={`tag pool-${m.pool}`}>Pool {m.pool}</span>}
           <span className={unsaved ? 'tag warn' : undefined}>{status}</span>
+          <span className="muted" data-testid="score-rule">{scoringLabel(matchScoreRule(state, m))}</span>
         </div>
         {line(a, sa, winA, winB)}
         <div className="vs" />

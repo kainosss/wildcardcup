@@ -3,7 +3,7 @@ import { checkScore } from '../../src/engine';
 import { parseScore, quickScores, toSides } from '../../src/web/lib/scores';
 
 describe('quick score options', () => {
-  for (const mode of ['first_to_11', 'win_by_2'] as const) {
+  for (const mode of ['first_to_11', 'win_by_2', 'first_to_15'] as const) {
     it(`${mode}: every option is a valid result for either winner`, () => {
       for (const q of quickScores(mode)) {
         for (const side of ['A', 'B'] as const) {
@@ -16,6 +16,10 @@ describe('quick score options', () => {
 
   it('first to 11 offers losers 0–10 against 11', () => {
     expect(quickScores('first_to_11').map((q) => `${q.winner}-${q.loser}`)).toEqual(Array.from({ length: 11 }, (_, i) => `11-${i}`));
+  });
+
+  it('first to 15 (championship) offers losers 0–14 against 15', () => {
+    expect(quickScores('first_to_15').map((q) => `${q.winner}-${q.loser}`)).toEqual(Array.from({ length: 15 }, (_, i) => `15-${i}`));
   });
 
   it('win by two covers every valid result exactly once, capped at 15', () => {

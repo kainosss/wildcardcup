@@ -18,6 +18,9 @@ test('a standard result takes 4 taps and the next court is one tap away', async 
   await court1.getByRole('button', { name: 'Enter score' }).click(); // 1
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByText('Who won?')).toBeVisible();
+  await expect(sheet.getByTestId('score-rule')).toHaveText('First to 11'); // pool games stay first to 11
+  await expect(sheet.locator('.score-grid button')).toHaveCount(11);
+  await expect(court1.getByTestId('score-rule')).toHaveText('First to 11');
   await sheet.locator('.pick-team button').first().click(); // 2
   await sheet.getByRole('button', { name: '11–7' }).click(); // 3
   await expect(sheet.locator('.result-line')).toContainText('win 11–7');

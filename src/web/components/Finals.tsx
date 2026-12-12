@@ -2,10 +2,10 @@
 // and a start helper that handles the Grand Final safeguards.
 
 import { useState, type ReactNode } from 'react';
-import { matchLabel, sourceLabel, startBlocker, type Match, type Team, type TournamentState } from '../../engine';
+import { matchLabel, matchScoreRule, sourceLabel, startBlocker, type Match, type Team, type TournamentState } from '../../engine';
 import { ApiError, type CommandResult } from '../lib/api';
 import type { ScoreDraft } from '../lib/drafts';
-import { players } from '../lib/labels';
+import { players, scoringLabel } from '../lib/labels';
 import { useCommand, useStore } from '../lib/store';
 import { ConfirmDialog } from './Dialog';
 import { IconCheck } from './icons';
@@ -84,6 +84,7 @@ export function MatchBox({
         <strong>{matchLabel(m, state)}</strong>
         <span className="muted">{m.court ? `Court ${m.court}` : m.status === 'scheduled' ? 'No court yet' : ''}</span>
       </header>
+      <p className="score-rule" data-testid="score-rule">{scoringLabel(matchScoreRule(state, m))}</p>
       <p className={`match-status ${draft ? 'warn' : ''}`}>{matchStatusText(m, state, draft)}</p>
       {line(a, sa, winA, winB)}
       <div className="vs" />

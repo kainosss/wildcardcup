@@ -5,6 +5,7 @@
 import { apply, type Command, type CommandResult } from './commands';
 import { EngineError } from './errors';
 import { championshipMatches, currentPlateMatches, frozenCompetitions, isFinalsStage } from './knockout';
+import { matchScoreRule, ruleTarget } from './scoring';
 import { computePoolStandings } from './standings';
 import type { EngineContext, Match, ResultAuditEntry, TournamentEvent, TournamentState } from './types';
 import { buildView } from './view';
@@ -70,16 +71,17 @@ function loserScore(ctx: EngineContext): number {
   return ctx.randomInt(10); // 0–9: valid against 11 in both scoring modes
 }
 
-function score(m: Match, ctx: EngineContext): Command {
+function score(state: TournamentState, m: Match, ctx: EngineContext): Command {
   const aWins = ctx.randomInt(2) === 0;
   const l = loserScore(ctx);
-  return { type: 'RecordScore', matchId: m.id, scoreA: aWins ? 11 : l, scoreB: aWins ? l : 11, confirmImpact: true };
+  const w = ruleTarget(matchScoreRule(state, m)); // 11, or 15 in the championship
+  return { type: 'RecordScore', matchId: m.id, scoreA: aWins ? w : l, scoreB: aWins ? l : w, confirmImpact: true };
 }
 
 /** Plays one knockout match (start, then score) from a list, or returns null. */
 function playOne(state: TournamentState, list: Match[], ctx: EngineContext): Command | null {
   const live = list.find((m) => m.status === 'in_progress');
-  if (live) return score(live, ctx);
+  if (live) return score(state, live, ctx);
   const ready = list.find((m) => m.status === 'scheduled' && m.teamAId && m.teamBId && m.court !== null);
   if (ready) return { type: 'StartMatch', matchId: ready.id, override: true };
   // A ready Plate match waiting for a court: put it on any free court.
@@ -97,7 +99,7 @@ function poolStep(state: TournamentState, ctx: EngineContext, lastRound = 7): Co
   const round = state.currentRound;
   const inRound = state.matches.filter((m) => m.competition === 'pool' && m.round === round);
   const live = inRound.find((m) => m.status === 'in_progress');
-  if (live) return score(live, ctx);
+  if (live) return score(state, live, ctx);
   const scheduled = inRound.find((m) => m.status === 'scheduled');
   if (scheduled) return { type: 'StartMatch', matchId: scheduled.id, override: true };
   if ((round ?? 0) >= lastRound) return null;

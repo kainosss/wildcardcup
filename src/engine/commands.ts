@@ -27,7 +27,7 @@ import {
   voidPlate,
   type BracketChange,
 } from './knockout';
-import { checkScore } from './scoring';
+import { checkScore, matchScoreRule } from './scoring';
 import { computePoolStandings, standingsConfirmed, standingsFingerprint, type PoolStandings } from './standings';
 import {
   assertNoDuplicatePlayers,
@@ -451,7 +451,7 @@ export function apply(input: TournamentState, command: Command, ctx: EngineConte
       }
       if (m.status === 'scheduled') fail('MATCH_NOT_PLAYABLE', 'This match has not started yet.');
       if (m.status === 'void') fail('MATCH_NOT_PLAYABLE', 'This match was voided.');
-      const check = checkScore(state.scoringMode, command.scoreA, command.scoreB);
+      const check = checkScore(matchScoreRule(state, m), command.scoreA, command.scoreB);
       if (!check.ok) fail('INVALID_SCORE', check.reason);
       const same = m.status === 'completed' && m.scoreA === command.scoreA && m.scoreB === command.scoreB && m.resultType === 'played';
       if (same) return unchanged(input, { matchId: m.id, revision: m.revision, alreadyRecorded: true });

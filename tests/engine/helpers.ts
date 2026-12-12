@@ -3,7 +3,9 @@ import {
   buildView,
   computePoolStandings,
   currentPlateMatches,
+  matchScoreRule,
   newTournament,
+  ruleTarget,
   seededRandomInt,
   type Command,
   type EngineContext,
@@ -95,7 +97,9 @@ export class Harness {
   /** Starts (if needed) and scores a match; side A wins unless aWins is false. */
   play(id: string, aWins = true, loser = 7, extra: Partial<{ confirmImpact: boolean; override: boolean }> = {}) {
     if (this.byId(id).status === 'scheduled') this.run({ type: 'StartMatch', matchId: id, override: extra.override });
-    return this.run({ type: 'RecordScore', matchId: id, scoreA: aWins ? 11 : loser, scoreB: aWins ? loser : 11, confirmImpact: extra.confirmImpact });
+    // Championship matches are first to 15; pool and Plate matches first to 11.
+    const w = ruleTarget(matchScoreRule(this.state, this.byId(id)));
+    return this.run({ type: 'RecordScore', matchId: id, scoreA: aWins ? w : loser, scoreB: aWins ? loser : w, confirmImpact: extra.confirmImpact });
   }
   /** Generates the Plate with the first n eligible teams (seeding order) entered. */
   plate(n: number) {

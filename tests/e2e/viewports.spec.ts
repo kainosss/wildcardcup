@@ -103,7 +103,10 @@ for (const size of SIZES) {
       await check('finals-live');
       await page.getByTestId('court-1').getByRole('button', { name: 'Enter score' }).click();
       await page.getByRole('dialog').locator('.pick-team button').first().click();
-      await page.getByRole('dialog').getByRole('button', { name: '11–8', exact: true }).click();
+      await expect(page.getByRole('dialog').getByTestId('score-rule')).toHaveText('First to 15');
+      await expect(page.getByRole('dialog').locator('.score-grid button')).toHaveCount(15);
+      await page.getByRole('dialog').getByRole('button', { name: '15–14', exact: true }).click();
+      await expect(page.getByRole('dialog').getByRole('button', { name: '15–14', exact: true })).toBeInViewport();
       await expect(page.getByRole('dialog').getByRole('heading', { name: /Semi-final 1/ })).toBeInViewport();
       await expect(page.getByRole('dialog').getByRole('button', { name: 'Save result' })).toBeInViewport();
       await check('finals-score-sheet');
@@ -116,11 +119,11 @@ for (const size of SIZES) {
 
       // Semis and Bronze done: the Grand Final panel and its checklist.
       let { state } = await load(request, id);
-      for (const slot of ['C-SF1', 'C-SF2']) await cmd(request, id, { type: 'RecordScore', matchId: state.matches.find((m) => m.slot === slot)!.id, scoreA: 11, scoreB: 6 });
+      for (const slot of ['C-SF1', 'C-SF2']) await cmd(request, id, { type: 'RecordScore', matchId: state.matches.find((m) => m.slot === slot)!.id, scoreA: 15, scoreB: 6 });
       ({ state } = await load(request, id));
       const br = state.matches.find((m) => m.slot === 'C-BR')!;
       await cmd(request, id, { type: 'StartMatch', matchId: br.id });
-      await cmd(request, id, { type: 'RecordScore', matchId: br.id, scoreA: 11, scoreB: 9 });
+      await cmd(request, id, { type: 'RecordScore', matchId: br.id, scoreA: 15, scoreB: 9 });
       await cmd(request, id, { type: 'SetCourtStatus', court: 8, status: 'social' });
       await page.goto('/admin/live');
       await expect(page.getByTestId('gf-hero')).toBeVisible();
@@ -132,13 +135,13 @@ for (const size of SIZES) {
       await expect(page.getByRole('alertdialog')).toBeHidden();
       ({ state } = await load(request, id));
       const gf = state.matches.find((m) => m.slot === 'C-GF')!;
-      await cmd(request, id, { type: 'RecordScore', matchId: gf.id, scoreA: 11, scoreB: 9 });
+      await cmd(request, id, { type: 'RecordScore', matchId: gf.id, scoreA: 15, scoreB: 9 });
       // Finish the Plate so the podium is complete.
       for (let i = 0; i < 30; i++) {
         ({ state } = await load(request, id));
         if (state.stage === 'completed') break;
         const going = state.matches.find((m) => m.status === 'in_progress');
-        if (going) await cmd(request, id, { type: 'RecordScore', matchId: going.id, scoreA: 11, scoreB: 7 });
+        if (going) await cmd(request, id, { type: 'RecordScore', matchId: going.id, scoreA: going.competition === 'championship' ? 15 : 11, scoreB: 7 });
         else await cmd(request, id, { type: 'StartReadyPlateMatches' });
       }
       await page.goto('/admin/live');

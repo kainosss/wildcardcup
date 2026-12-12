@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { checkScore, matchLabel, type Match, type Team } from '../../engine';
+import { checkScore, matchLabel, matchScoreRule, type Match, type Team } from '../../engine';
 import { ApiError, NetworkError, type CommandResult } from '../lib/api';
-import { players, resultText } from '../lib/labels';
+import { players, resultText, scoringLabel } from '../lib/labels';
 import { parseScore, quickScores, toSides } from '../lib/scores';
 import { useStore } from '../lib/store';
 import { IconCheck, IconClose } from './icons';
@@ -18,7 +18,7 @@ export function ScoreSheet({ matchId, onClose, onSaved }: { matchId: string; onC
   const teamB = teams.get(match.teamBId!)!;
   const draft = drafts[matchId];
   const correcting = match.status === 'completed';
-  const mode = state.scoringMode;
+  const mode = matchScoreRule(state, match);
 
   // Start from an unsaved draft if there is one, else from the saved result, else blank.
   const initial = draft ?? (correcting ? { scoreA: match.scoreA!, scoreB: match.scoreB! } : null);
@@ -172,11 +172,14 @@ export function ScoreSheet({ matchId, onClose, onSaved }: { matchId: string; onC
             {match.competition === 'pool' ? (
               <>
                 Court {match.court} <span className={`tag pool-${match.pool}`}>Pool {match.pool}</span>
+                <small className="sheet-sub" data-testid="score-rule">{scoringLabel(mode)}</small>
               </>
             ) : (
               <>
                 {matchLabel(match, state)}
-                <small className="sheet-sub">{match.court ? `Court ${match.court}` : 'No court'}</small>
+                <small className="sheet-sub">
+                  {match.court ? `Court ${match.court}` : 'No court'} · <span data-testid="score-rule">{scoringLabel(mode)}</span>
+                </small>
               </>
             )}
           </h2>
@@ -199,7 +202,7 @@ export function ScoreSheet({ matchId, onClose, onSaved }: { matchId: string; onC
               {teamButton('B', teamB)}
             </div>
             <p className="step">2. Losing team's score</p>
-            <div className="score-grid" role="group" aria-label="Losing team's score">
+            <div className={`score-grid${mode === 'first_to_15' ? ' fifteen' : ''}`} role="group" aria-label="Losing team's score">
               {options.map((o) => (
                 <button
                   key={o.loser}
@@ -210,7 +213,7 @@ export function ScoreSheet({ matchId, onClose, onSaved }: { matchId: string; onC
                   disabled={busy}
                   onClick={() => setLoser(o.loser)}
                 >
-                  {mode === 'first_to_11' ? o.loser : `${o.winner}–${o.loser}`}
+                  {mode === 'win_by_2' ? `${o.winner}–${o.loser}` : o.loser}
                 </button>
               ))}
             </div>

@@ -386,7 +386,7 @@ describe('corrections and bracket integrity', () => {
     const m = h.state.matches.find((x) => x.competition === 'pool' && !q.has(x.teamAId) && !q.has(x.teamBId) && x.resultType === 'played')!;
     const aWon = m.winnerTeamId === m.teamAId;
     h.run({ type: 'RecordScore', matchId: m.id, scoreA: aWon ? 11 : 10, scoreB: aWon ? 10 : 11, reason: 'Misread' });
-    expect(h.match('C-SF1')).toMatchObject({ status: 'completed', scoreA: sf.scoreA === null ? 11 : 11 });
+    expect(h.match('C-SF1')).toMatchObject({ status: 'completed', scoreA: 15 });
   });
 
   it('previews and requires confirmation when a correction changes a qualifier, then updates the semi-final', () => {
@@ -427,14 +427,14 @@ describe('corrections and bracket integrity', () => {
     const sf1 = h.match('C-SF1');
     const gf = h.match('C-GF');
     const e = expectError(
-      () => h.run({ type: 'RecordScore', matchId: sf1.id, scoreA: 9, scoreB: 11, expectedRevision: sf1.revision }),
+      () => h.run({ type: 'RecordScore', matchId: sf1.id, scoreA: 9, scoreB: 15, expectedRevision: sf1.revision }),
       'IMPACT_CONFIRMATION_REQUIRED',
     );
     const bracket = (e.details!.impact as { bracket: { matchId: string; kind: string }[] }).bracket;
     expect(bracket.map((b) => [b.matchId, b.kind]).sort()).toEqual([[gf.id, 'result_discarded'], [h.match('C-BR').id, 'result_discarded']].sort());
     // Stale revision is refused before anything else.
-    expectError(() => h.run({ type: 'RecordScore', matchId: sf1.id, scoreA: 9, scoreB: 11, expectedRevision: sf1.revision - 1, confirmImpact: true }), 'STALE_MATCH');
-    const r = h.run({ type: 'RecordScore', matchId: sf1.id, scoreA: 9, scoreB: 11, expectedRevision: sf1.revision, confirmImpact: true });
+    expectError(() => h.run({ type: 'RecordScore', matchId: sf1.id, scoreA: 9, scoreB: 15, expectedRevision: sf1.revision - 1, confirmImpact: true }), 'STALE_MATCH');
+    const r = h.run({ type: 'RecordScore', matchId: sf1.id, scoreA: 9, scoreB: 15, expectedRevision: sf1.revision, confirmImpact: true });
     expect(r.audit.filter((a) => a.action === 'voided').map((a) => a.matchId).sort()).toEqual([gf.id, h.match('C-BR').id].sort());
     expect(h.match('C-GF')).toMatchObject({ status: 'scheduled', teamAId: sf1.teamBId, scoreA: null });
     expect(h.state.stage).toBe('finals'); // reopened
@@ -450,7 +450,7 @@ describe('corrections and bracket integrity', () => {
     h.run({ type: 'SkipPlate' });
     playChampionship(h);
     const gf = h.match('C-GF');
-    const r = h.run({ type: 'RecordScore', matchId: gf.id, scoreA: 8, scoreB: 11 });
+    const r = h.run({ type: 'RecordScore', matchId: gf.id, scoreA: 8, scoreB: 15 });
     expect(r.outcome.bracket).toBeUndefined();
     expect(buildView(h.state).finals!.results.champion?.teamId).toBe(gf.teamBId);
     expect(h.state.stage).toBe('completed');

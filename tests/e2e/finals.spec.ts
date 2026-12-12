@@ -10,12 +10,20 @@ class Taps {
   }
 }
 
-/** Winner = side A, loser scores 5: the same 4 taps as in pool play (open, winner, score, save). */
+/**
+ * Winner = side A, loser scores 5: the same 4 taps as in pool play (open, winner, score, save).
+ * The sheet states the match's target; championship matches are first to 15, Plate first to 11.
+ */
 async function enterScore(page: Page, t: Taps, open: Locator) {
   await t.tap(open);
   const sheet = page.getByRole('dialog');
+  const title = (await sheet.getByRole('heading').first().textContent()) ?? '';
+  const championship = /Semi-final \d|Bronze|Grand Final/.test(title) && !/Plate/.test(title);
+  const target = championship ? 15 : 11;
+  await expect(sheet.getByTestId('score-rule')).toHaveText(`First to ${target}`);
+  await expect(sheet.locator('.score-grid button')).toHaveCount(target);
   await t.tap(sheet.locator('.pick-team button').first());
-  await t.tap(sheet.getByRole('button', { name: '11–5' }));
+  await t.tap(sheet.getByRole('button', { name: `${target}–5`, exact: true }));
   await t.tap(sheet.getByRole('button', { name: 'Save result' }));
   await expect(sheet).toBeHidden();
 }
@@ -118,6 +126,34 @@ test.describe('finals and Wildcard Plate', () => {
     expect(t.n).toBeLessThanOrEqual(15 * 4 + 20);
   });
 
+  test('scoring targets: every championship match is first to 15 (losers 0–14), the Plate first to 11, in 4 taps', async ({ page, request }) => {
+    const id = await toFinals(request);
+    await enterPlate(request, id, 12);
+    await page.goto('/admin/finals');
+    for (const slot of ['C-SF1', 'C-SF2', 'C-BR', 'C-GF']) await expect(page.getByTestId(`match-${slot}`).getByTestId('score-rule')).toHaveText('First to 15');
+    await page.getByRole('tab', { name: 'Plate' }).click();
+    const plateRules = page.locator('.match-box.plate [data-testid="score-rule"]');
+    expect(await plateRules.count()).toBeGreaterThan(0);
+    for (const r of await plateRules.all()) await expect(r).toHaveText('First to 11');
+
+    await cmd(request, id, { type: 'StartSemiFinals' });
+    await page.goto('/admin/live');
+    const t = new Taps();
+    await enterScore(page, t, page.getByTestId('court-1').getByRole('button', { name: 'Enter score' }));
+    expect(t.n).toBe(4);
+    const { state } = await load(request, id);
+    const sf = state.matches.find((m) => m.slot === 'C-SF1' || m.slot === 'C-SF2')!;
+    const done = state.matches.filter((m) => m.competition === 'championship' && m.status === 'completed');
+    expect(done).toHaveLength(1);
+    expect(Math.max(done[0]!.scoreA!, done[0]!.scoreB!)).toBe(15);
+    expect(sf).toBeTruthy();
+    // The quick selector lists every losing score 0–14 for a championship match.
+    await page.getByRole('button', { name: /^Enter score$/ }).first().click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.getByTestId('score-rule')).toHaveText('First to 15');
+    for (let l = 0; l <= 14; l++) await expect(sheet.getByRole('button', { name: `15–${l}`, exact: true })).toHaveText(String(l));
+  });
+
   test('simulation 1: no Plate; the event completes after the Grand Final', async ({ page, request }) => {
     const id = await toFinals(request);
     await page.goto('/admin/finals');
@@ -205,7 +241,7 @@ test.describe('finals and Wildcard Plate', () => {
       ({ state } = await load(request, id));
       const m = state.matches.find((x) => x.slot === slot)!;
       await cmd(request, id, { type: 'StartMatch', matchId: m.id, ...(slot === 'C-GF' ? { override: true } : {}) });
-      await cmd(request, id, { type: 'RecordScore', matchId: m.id, scoreA: 11, scoreB: 8 });
+      await cmd(request, id, { type: 'RecordScore', matchId: m.id, scoreA: 15, scoreB: 8 });
     }
     ({ state } = await load(request, id));
     expect(state.stage).toBe('finals');
@@ -290,7 +326,7 @@ test.describe('finals and Wildcard Plate', () => {
     await cmd(request, id, { type: 'StartSemiFinals' });
     for (const slot of ['C-SF1', 'C-SF2']) {
       const m = state.matches.find((x) => x.slot === slot)!;
-      await cmd(request, id, { type: 'RecordScore', matchId: m.id, scoreA: 11, scoreB: 4 });
+      await cmd(request, id, { type: 'RecordScore', matchId: m.id, scoreA: 15, scoreB: 4 });
     }
     await cmd(request, id, { type: 'SetCourtStatus', court: 8, status: 'social' });
     await cmd(request, id, { type: 'StartReadyPlateMatches' });

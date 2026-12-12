@@ -1859,3 +1859,18 @@ a.btn.primary {
 .practice-panel {
   border-color: var(--practice, #b45309);
 }
+
+/* Per-match scoring target (first to 11 / first to 15). */
+.match-box .score-rule {
+  margin: 0 0 2px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* Championship (first to 15): losing scores 0–14 in three rows of five, so Save stays on screen at 320px. */
+.score-grid.fifteen {
+  grid-template-columns: repeat(5, 1fr);
+}
+.score-grid.fifteen button {
+  min-height: 48px;
+}

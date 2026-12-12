@@ -28,9 +28,11 @@ async function toFinals(id: string) {
 
 const slot = (s: TournamentState, name: string) => s.matches.find((m) => m.slot === name && m.status !== 'void')!;
 
-async function play(id: string, matchId: string, a = 11, b = 6, extra: Record<string, unknown> = {}) {
+/** Plays a match; by default side A wins at the match's target (15 in the championship, else 11) to 6. */
+async function play(id: string, matchId: string, a?: number, b = 6, extra: Record<string, unknown> = {}) {
   const { state } = await getState(id);
   const m = state.matches.find((x) => x.id === matchId)!;
+  a ??= m.competition === 'championship' ? 15 : 11;
   if (m.status === 'scheduled') await ok(id, { type: 'StartMatch', matchId, ...('override' in extra ? { override: extra.override } : {}) });
   const fresh = (await getState(id)).state.matches.find((x) => x.id === matchId)!;
   const { override: _o, ...rest } = extra;
@@ -58,7 +60,8 @@ describe('finals through the API and database', () => {
       if (state.stage === 'completed') break;
       const going = state.matches.find((m) => m.status === 'in_progress');
       if (going) {
-        await play(id, going.id, guard % 2 ? 11 : 8, guard % 2 ? 9 : 11);
+        const w = going.competition === 'championship' ? 15 : 11;
+        await play(id, going.id, guard % 2 ? w : 8, guard % 2 ? 9 : w);
         continue;
       }
       const ready = state.matches.filter((m) => m.competition === 'plate' && m.status === 'scheduled' && m.court !== null && m.teamAId && m.teamBId);
@@ -95,7 +98,7 @@ describe('finals through the API and database', () => {
     const audits = await count('SELECT count(*) n FROM result_audit WHERE tournament_id = ?', id);
 
     const sf1 = slot(state, 'C-SF1');
-    const refused = await command(id, { type: 'RecordScore', matchId: sf1.id, scoreA: 6, scoreB: 11, expectedRevision: sf1.revision });
+    const refused = await command(id, { type: 'RecordScore', matchId: sf1.id, scoreA: 6, scoreB: 15, expectedRevision: sf1.revision });
     expect(refused.status).toBe(409);
     expect(refused.body.error.code).toBe('IMPACT_CONFIRMATION_REQUIRED');
     expect(refused.body.error.details.impact.bracket.length).toBe(2);
@@ -103,12 +106,12 @@ describe('finals through the API and database', () => {
     expect(await count('SELECT count(*) n FROM result_audit WHERE tournament_id = ?', id)).toBe(audits);
 
     // Stale: another device already changed it.
-    const stale = await command(id, { type: 'RecordScore', matchId: sf1.id, scoreA: 6, scoreB: 11, expectedRevision: sf1.revision - 1, confirmImpact: true });
+    const stale = await command(id, { type: 'RecordScore', matchId: sf1.id, scoreA: 6, scoreB: 15, expectedRevision: sf1.revision - 1, confirmImpact: true });
     expect(stale.body.error.code).toBe('STALE_MATCH');
 
     // Confirmed and retried with the same key (lost response): applied exactly once.
     const key = newKey();
-    const body = { type: 'RecordScore', matchId: sf1.id, scoreA: 6, scoreB: 11, expectedRevision: sf1.revision, confirmImpact: true };
+    const body = { type: 'RecordScore', matchId: sf1.id, scoreA: 6, scoreB: 15, expectedRevision: sf1.revision, confirmImpact: true };
     const first = await ok(id, body, key);
     const again = await ok(id, body, key);
     expect(again.replayed).toBe(true);
@@ -168,5 +171,29 @@ describe('finals through the API and database', () => {
     expect((await command(id, { type: 'StartSemiFinals', extra: true })).status).toBe(422);
     const notEligible = await command(id, { type: 'GeneratePlate', entries: { nobody: 'entered' } });
     expect(notEligible.status).toBe(422);
+  });
+
+  it('the server refuses an 11-point championship score and accepts first to 15, leaving pool and Plate at first to 11', async () => {
+    const id = await createTournament();
+    await toFinals(id);
+    await ok(id, { type: 'SkipPlate' });
+    await ok(id, { type: 'StartSemiFinals' });
+    let { state } = await getState(id);
+    const sf1 = slot(state, 'C-SF1');
+    const before = state.version;
+    for (const [a, b] of [[11, 6], [16, 14], [15, 15]]) {
+      const r = await command(id, { type: 'RecordScore', matchId: sf1.id, scoreA: a, scoreB: b, expectedRevision: sf1.revision });
+      expect(r.status, `${a}-${b}`).toBe(422);
+      expect(r.body.error.code).toBe('INVALID_SCORE');
+    }
+    expect((await getState(id)).state.version).toBe(before);
+    await play(id, sf1.id, 15, 14);
+    state = (await getState(id)).state;
+    expect(slot(state, 'C-SF1')).toMatchObject({ status: 'completed', scoreA: 15, scoreB: 14 });
+    expect(await loadState(db(), id)).toEqual(state);
+    const pool = state.matches.find((m) => m.competition === 'pool' && m.resultType === 'played')!;
+    const r = await command(id, { type: 'RecordScore', matchId: pool.id, scoreA: 15, scoreB: 3, expectedRevision: pool.revision, confirmImpact: true });
+    expect(r.status).toBe(422);
+    expect(r.body.error.code).toBe('INVALID_SCORE');
   });
 });

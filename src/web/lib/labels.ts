@@ -26,4 +26,4 @@ export function resultText(m: Match, teams: Map<string, Team>): string {
   return `${players(w)} won ${hi}–${lo}${m.resultType === 'forfeit' ? ' (forfeit)' : ''}`;
 }
 
-export const scoringLabel = (mode: string) => (mode === 'win_by_2' ? 'Win by two (cap 15)' : 'First to 11');
+export const scoringLabel = (mode: string) => (mode === 'win_by_2' ? 'Win by two (cap 15)' : mode === 'first_to_15' ? 'First to 15' : 'First to 11');
