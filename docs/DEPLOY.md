@@ -4,11 +4,47 @@ The Wildcard Cup runs as **one dedicated Cloudflare Worker** with **one dedicate
 
 > There is **no sign-in**. Anyone who learns the address can view and change the tournament. The address is hard to guess and is not advertised; search engines are told not to index it (`X-Robots-Tag: noindex` on every response, `robots.txt`, and a `robots` meta tag). That is not a security measure. Remove or disable the Worker after the event (see below).
 
+## Current deployment (Stage 6, 12 Dec 2026)
+
+- **Deployed** to the organiser's own Cloudflare account from a Claude Code cloud session using a scoped API token.
+- **Worker:** `wildcardcup-<12 random characters>`, on `workers.dev`. The full name and address are deliberately **not** recorded in this public repository; the organiser has them privately.
+- **Database:** `wildcardcup-tournament` (D1, region ENAM, chosen automatically by Cloudflare). Migrations 0001 and 0002 applied; it started empty.
+- **Untouched:** every other Worker and database in the account. That includes an older, unrelated Worker called `wildcardcup`; this deployment did not read, change or replace it.
+- **Production smoke tests (26/26 passed):**
+  - it loads with no sign-in and nothing indexable;
+  - no configuration or ids are exposed;
+  - the real tournament is empty, with 8 courts available and first-to-11 scoring;
+  - practice mode works and is isolated (practice tools are refused on the real tournament);
+  - a hand-entered score persists and survives a refresh;
+  - a duplicate submission applies once;
+  - JSON and CSV downloads work;
+  - practice reset archives rather than deletes.
+- **State after deployment:** the real tournament exists and is empty, called "The Wildcard Cup" (rename in More → Settings). An empty practice tournament is ready. No fictional data is in the real tournament.
+
+### How static files are deployed
+
+The web app is only four text files (`index.html`, one script, one stylesheet, `robots.txt`). `scripts/embed-assets.mjs` bundles them into the Worker (`.deploy/entry.ts`, served by `src/server/embedded.ts` with the same headers as `public/_headers`), so a deploy is a single script upload. This is needed because Wrangler's separate static-file upload sends a short-lived upload token in the `Authorization` header, which a network proxy that injects the API token overwrites. The bundled build passed the full browser suite (50/50) before it was deployed.
+
+## API token (minimum permissions)
+
+Create at Cloudflare dashboard → **My Profile → API Tokens → Create Token → Create Custom Token**:
+
+| Permission | Level | Why |
+|---|---|---|
+| Account › **Workers Scripts** | Edit | Upload the Worker and enable its `workers.dev` address |
+| Account › **D1** | Edit | Create the database and apply migrations |
+
+- **Account Resources:** include only your account.
+- **TTL:** set an end date (e.g. a week).
+- Nothing else: no zone, DNS, Access, Pages, KV or billing permissions. The account id is passed to Wrangler separately (`CLOUDFLARE_ACCOUNT_ID`), so no membership permission is needed.
+
+**Revoke after deploying:** My Profile → API Tokens → the token's **⋯** menu → **Delete** (or **Roll** to replace it). Deleting the token does not affect the running Worker or the database. If the token was given to a Claude Code environment, also remove it from that environment's network secrets in its settings.
+
 ## Cloudflare resources
 
 | Resource | Name | Notes |
 |---|---|---|
-| Worker | `wildcardcup-<12 random characters>` | Created by `scripts/deploy.sh`. Static files and the API in one Worker. Address: `https://wildcardcup-xxxxxxxxxxxx.<your-subdomain>.workers.dev` |
+| Worker | `wildcardcup-<12 random characters>` | Created by `scripts/deploy.sh`. The web app's files are bundled into the Worker with the API. Address: `https://wildcardcup-xxxxxxxxxxxx.<your-subdomain>.workers.dev` |
 | D1 database | `wildcardcup-tournament` | Created once by `scripts/deploy.sh`. A full tournament is well under 1 MB. |
 
 Nothing else is created: no Access, no custom domain, no KV/R2/Queues, no paid add-ons, no third-party services. One tournament day is far inside the Workers and D1 allowances included with a paid Workers plan.
@@ -36,9 +72,17 @@ The script:
 2. **first run only:** creates the D1 database `wildcardcup-tournament` and writes `wrangler.production.jsonc` with a random Worker name (it stops without deploying if the database can't be created, e.g. the name is already taken);
 3. runs type-checking, all unit/API tests and the build (`SKIP_CHECKS=1 scripts/deploy.sh` skips this on a repeat deploy);
 4. applies the database migrations to the new database;
-5. deploys the Worker and prints its `workers.dev` address.
+5. builds, bundles the web app into the Worker, deploys it and prints its `workers.dev` address.
 
-Open that address on your phone. Then, in Chrome: **⋮ → Add to Home screen** for one-tap access.
+To redeploy an existing deployment, put the private `wrangler.production.jsonc` (Worker name and database id) in the repository folder first, so the script reuses the same Worker and database.
+
+Open that address on your phone.
+
+### Add it to your Android home screen
+
+1. Open the address in **Chrome**.
+2. Tap **⋮** (top right) → **Add to Home screen** (on some phones: **Install app**) → **Add**.
+3. Use the new **The Wildcard Cup** icon from now on. It opens the same live app; everything is saved on the server.
 
 ### Checking it on the phone (Stage 6)
 

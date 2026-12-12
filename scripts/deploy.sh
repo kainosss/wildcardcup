@@ -4,7 +4,7 @@
 #   First run : creates ONE new D1 database (wildcardcup-tournament) and a private
 #               config file (wrangler.production.jsonc, git-ignored) with a hard-to-guess
 #               Worker name. Nothing existing in the account is read, changed or removed.
-#   Every run : checks + tests, applies database migrations, builds, deploys.
+#   Every run : checks + tests, applies database migrations, builds, bundles, deploys.
 #
 # Needs: Node 22+, and `npx wrangler login` done once on this computer.
 set -euo pipefail
@@ -29,16 +29,11 @@ if [ ! -f "$CONF" ]; then
   // Keep a copy somewhere safe; it is git-ignored on purpose.
   "\$schema": "node_modules/wrangler/config-schema.json",
   "name": "${WORKER}",
-  "main": "src/server/index.ts",
+  "main": ".deploy/entry.ts",
   "compatibility_date": "2026-12-01",
   "send_metrics": false,
   "workers_dev": true,
   "preview_urls": false,
-  "assets": {
-    "directory": "dist/client",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
   "d1_databases": [
     { "binding": "DB", "database_name": "${DB_NAME}", "database_id": "${DB_ID}", "migrations_dir": "migrations" }
   ]
@@ -52,6 +47,8 @@ if [ "${SKIP_CHECKS:-}" != "1" ]; then
 fi
 npx wrangler d1 migrations apply DB --remote -c "$CONF"
 npm run build
+# The web app's few files are bundled into the Worker itself (one upload; see docs/DEPLOY.md).
+node scripts/embed-assets.mjs
 npx wrangler deploy -c "$CONF"
 echo
 echo "Done. Open the workers.dev address printed above on your phone."
