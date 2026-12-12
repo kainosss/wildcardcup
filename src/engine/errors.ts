@@ -19,7 +19,15 @@ export type EngineErrorCode =
   | 'POOL_PLAY_INCOMPLETE'
   | 'IMPACT_CONFIRMATION_REQUIRED'
   | 'CONFIRMATION_MISMATCH'
-  | 'ARCHIVED';
+  | 'ARCHIVED'
+  | 'GF_NOT_READY'
+  | 'GRAND_FINAL_IN_PROGRESS'
+  | 'AWAITING_TIE'
+  | 'NOTHING_TO_START'
+  | 'PLATE_STARTED'
+  | 'PLATE_SEED_TIES'
+  | 'PLATE_LOCKED'
+  | 'MATCH_IN_PROGRESS';
 
 export class EngineError extends Error {
   constructor(

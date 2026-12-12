@@ -90,3 +90,25 @@ export async function expectNoHorizontalOverflow(page: Page) {
   const [scroll, inner] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
   expect(scroll, 'page must not scroll sideways').toBeLessThanOrEqual(inner);
 }
+
+/** Full pool phase through the API (no ties with `byNumber`), standings confirmed: the finals are set. */
+export async function toFinals(request: APIRequestContext) {
+  const id = await toPoolPlay(request);
+  await playRounds(request, id, 7);
+  return (await cmd(request, id, { type: 'ConfirmStandings' })) && id;
+}
+
+/** Enter every eliminated team in the Plate (or the first n by seeding). */
+export async function enterPlate(request: APIRequestContext, id: string, n = 12) {
+  const { view } = await load(request, id);
+  const entries = Object.fromEntries(view.finals!.plate.candidates.map((c, i) => [c.teamId, i < n ? 'entered' : 'social'] as const));
+  try {
+    return await cmd(request, id, { type: 'GeneratePlate', entries });
+  } catch (e) {
+    // Entrants level on every measure: accept the listed order, as the organiser would by coin toss.
+    const m = /PLATE_SEED_TIES.*?(\{.*\})$/.exec(String((e as Error).message));
+    if (!m) throw e;
+    const ties = (JSON.parse(String((e as Error).message).slice(String((e as Error).message).indexOf('{'))).error.details.ties) as { groupKey: string; teamIds: string[] }[];
+    return cmd(request, id, { type: 'GeneratePlate', entries, tiebreaks: ties.map((t) => ({ groupKey: t.groupKey, orderedTeamIds: t.teamIds })) });
+  }
+}

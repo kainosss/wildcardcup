@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
-import { nameKey, type Team, type TournamentState } from '../../engine';
+import { isFinalsStage, matchLabel, nameKey, type Team, type TournamentState } from '../../engine';
 import { ApiError } from '../lib/api';
 import { players, scoringLabel, STAGE_LABEL } from '../lib/labels';
 import type { Route } from '../lib/router';
 import { useCommand, useStore } from '../lib/store';
 import { ConfirmDialog } from '../components/Dialog';
 import { StatusBanners, TopBar } from '../components/Shell';
+import { ImpactPreview, type Impact } from '../components/Impact';
 
 /** Live duplicate check, mirroring the server rule (case/accent/space-insensitive). */
 function duplicateWarning(state: TournamentState, names: string[], excludeTeamId?: string): string | null {
@@ -264,7 +265,11 @@ function TeamRow({ team }: { team: Team }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const preStart = state.stage === 'registration' || state.stage === 'pool_draw';
-  const canWithdraw = state.stage === 'pool_play' || state.stage === 'standings_review';
+  const finals = isFinalsStage(state.stage);
+  const canWithdraw = ['pool_play', 'standings_review', 'finals', 'grand_final'].includes(state.stage);
+  // In the finals only a finals withdrawal can be undone (pool forfeits already decided the standings).
+  const canReinstate = finals ? !!team.withdrawnInFinals && state.stage !== 'completed' : canWithdraw;
+  const [reinstating, setReinstating] = useState(false);
   const del = useCommand();
   const reinstate = useCommand();
 
@@ -296,11 +301,15 @@ function TeamRow({ team }: { team: Team }) {
                 Withdraw team
               </button>
             )}
-            {canWithdraw && team.withdrawnAt && (
+            {canReinstate && team.withdrawnAt && (
               <button
                 className="btn quiet grow"
                 disabled={reinstate.busy}
                 onClick={async () => {
+                  if (finals) {
+                    setReinstating(true);
+                    return;
+                  }
                   const r = await reinstate.exec({ type: 'ReinstateTeam', teamId: team.id, confirmImpact: true });
                   if (r) showToast({ tone: 'success', message: `${players(team)} reinstated; their unplayed games are back on the schedule.` });
                 }}
@@ -334,6 +343,7 @@ function TeamRow({ team }: { team: Team }) {
         </ConfirmDialog>
       )}
       {withdrawing && <WithdrawDialog team={team} onClose={() => setWithdrawing(false)} />}
+      {reinstating && <ReinstateDialog team={team} onClose={() => setReinstating(false)} />}
     </li>
   );
 }
@@ -393,6 +403,86 @@ function EditTeamForm({ team, locked, onDone }: { team: Team; locked: boolean; o
 }
 
 function WithdrawDialog({ team, onClose }: { team: Team; onClose: () => void }) {
+  const { data } = useStore();
+  if (isFinalsStage(data!.state.stage)) return <FinalsWithdrawDialog team={team} onClose={onClose} />;
+  return <PoolWithdrawDialog team={team} onClose={onClose} />;
+}
+
+/** In the finals: opponents get walkovers, played results stay, the pool standing is kept. */
+function FinalsWithdrawDialog({ team, onClose }: { team: Team; onClose: () => void }) {
+  const { data, showToast } = useStore();
+  const state = data!.state;
+  const teams = new Map(state.teams.map((t) => [t.id, t]));
+  const [reason, setReason] = useState('');
+  const [impact, setImpact] = useState<Impact | null>(null);
+  const w = useCommand();
+  const upcoming = state.matches.filter((m) => m.competition !== 'pool' && (m.status === 'scheduled' || m.status === 'in_progress') && (m.teamAId === team.id || m.teamBId === team.id));
+  const entered = state.plateEntries.some((e) => e.teamId === team.id && e.choice === 'entered');
+  return (
+    <ConfirmDialog
+      title={`Withdraw ${players(team)}?`}
+      confirmLabel={impact ? 'Withdraw and update the bracket' : 'Withdraw team'}
+      danger
+      busy={w.busy}
+      error={w.error && !(w.error instanceof ApiError && w.error.code === 'IMPACT_CONFIRMATION_REQUIRED') ? w.error.message : null}
+      onCancel={onClose}
+      onConfirm={async () => {
+        const r = await w.exec({ type: 'WithdrawTeam', teamId: team.id, reason: reason.trim() || null, ...(impact ? { confirmImpact: true } : {}) });
+        if (r) {
+          showToast({ tone: 'info', message: `${players(team)} withdrawn. Their opponents go through on a walkover.` });
+          onClose();
+        } else if (w.lastError.current instanceof ApiError && w.lastError.current.code === 'IMPACT_CONFIRMATION_REQUIRED') {
+          setImpact((w.lastError.current.body.details?.impact as Impact) ?? null);
+        }
+      }}
+    >
+      <p>
+        {upcoming.length > 0
+          ? `Their next match (${upcoming.map((m) => matchLabel(m, state)).join(', ')}) goes to the opponent as a walkover, with no score. `
+          : entered
+            ? 'Any Plate match they reach will be a walkover for the opponent. '
+            : 'They have no finals matches left. '}
+        Results already played stay, and they keep their pool place. If both teams in a match withdraw, nobody is given the win.
+      </p>
+      {impact && <ImpactPreview impact={impact} state={state} teams={teams} />}
+      <div className="field">
+        <label htmlFor="wreason">Reason (optional)</label>
+        <input id="wreason" className="input" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="e.g. injury" />
+      </div>
+    </ConfirmDialog>
+  );
+}
+
+function ReinstateDialog({ team, onClose }: { team: Team; onClose: () => void }) {
+  const { data, showToast } = useStore();
+  const state = data!.state;
+  const teams = new Map(state.teams.map((t) => [t.id, t]));
+  const [impact, setImpact] = useState<Impact | null>(null);
+  const r = useCommand();
+  return (
+    <ConfirmDialog
+      title={`Undo ${players(team)}'s withdrawal?`}
+      confirmLabel={impact ? 'Undo and update the bracket' : 'Undo withdrawal'}
+      busy={r.busy}
+      error={r.error && !(r.error instanceof ApiError && r.error.code === 'IMPACT_CONFIRMATION_REQUIRED') ? r.error.message : null}
+      onCancel={onClose}
+      onConfirm={async () => {
+        const res = await r.exec({ type: 'ReinstateTeam', teamId: team.id, ...(impact ? { confirmImpact: true } : {}) });
+        if (res) {
+          showToast({ tone: 'success', message: `${players(team)} reinstated. Their walkovers are back to be played.` });
+          onClose();
+        } else if (r.lastError.current instanceof ApiError && r.lastError.current.code === 'IMPACT_CONFIRMATION_REQUIRED') {
+          setImpact((r.lastError.current.body.details?.impact as Impact) ?? null);
+        }
+      }}
+    >
+      <p>Walkovers given because they withdrew go back to being matches to play.</p>
+      {impact && <ImpactPreview impact={impact} state={state} teams={teams} />}
+    </ConfirmDialog>
+  );
+}
+
+function PoolWithdrawDialog({ team, onClose }: { team: Team; onClose: () => void }) {
   const { data, showToast } = useStore();
   const [reason, setReason] = useState('');
   const [needsImpact, setNeedsImpact] = useState(false);

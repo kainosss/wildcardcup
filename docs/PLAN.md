@@ -1,6 +1,6 @@
 # The Wildcard Cup — Plan, Requirements & Progress
 
-**Current status:** Stage 3 (Mobile Organiser Interface) is complete and awaiting organiser review. Stage 4 has not started.
+**Current status:** Stage 4 (Finals & Wildcard Plate) is complete and awaiting organiser review. Stage 5 has not started.
 
 This document is the single source of truth for:
 - confirmed requirements;
@@ -18,12 +18,12 @@ Keep it updated at the end of every stage.
 |---|---|---|
 | 1 | Planning & architecture | ✅ Approved |
 | 2 | Foundation, database, auth, engine (teams, draw, fixtures, courts, scoring, standings, withdrawals, corrections), API, tests | ✅ Approved |
-| 3 | Mobile organiser UI: navigation, setup, Teams, Pool draw, Live dashboard, court cards, score sheet, drafts, rounds, standings, ties, corrections, courts, More | ✅ Complete, awaiting review |
-| 4 | Finals & Wildcard Plate: championship, Bronze → Grand Final stage, plate 0–12 entrants, social play, court overview, safe corrections | ⏳ |
-| 5 | Public portal: snapshot, search, QR, polling, podium | ⏳ (basic snapshot endpoint exists) |
+| 3 | Mobile organiser UI: navigation, setup, Teams, Pool draw, Live dashboard, court cards, score sheet, drafts, rounds, standings, ties, corrections, courts, More | ✅ Approved |
+| 4 | Finals & Wildcard Plate: championship, Bronze → Grand Final stage, plate 0–12 entrants, social play, court overview, safe corrections | ✅ Complete, awaiting review |
+| 5 | Public portal: snapshot, search, QR, polling, podium | ⏳ (basic snapshot endpoint exists; results data ready) |
 | 6 | Demo mode tooling and full end-to-end / mobile / performance testing | ⏳ (demo isolation exists at data level) |
 | 7 | Production deployment. **Requires explicit approval.** | ⏳ |
-| — | Export (CSV/JSON), restore procedure, results & statistics page | ⏳ Stages 5–6 |
+| — | Export (CSV/JSON), restore procedure, results & statistics page | ⏳ Stages 5–6 (organiser results page done in Stage 4) |
 
 ### Stage 2 — delivered
 
@@ -87,8 +87,37 @@ Keep it updated at the end of every stage.
 - [x] **Corrections:** shows the saved result, optional reason, impact summary (Now / After) when confirmed standings would change; Score changes log (corrections and forfeits, or everything).
 - [x] **Courts (More):** Available / Social / Unavailable per court; move a match (swaps with the match there); start early; every refusal explained.
 - [x] **More:** courts, match history (tap to correct), score changes, settings (name, date, scoring lock, public page toggle), status, "coming later" list, separate danger zone (archive requires typing the name).
-- [x] **Finals tab:** honest placeholder showing the semi-final pairing; no bracket yet.
+- [x] **Finals tab:** placeholder showing the semi-final pairing (replaced in Stage 4).
 - [x] **Tests:** 36 Playwright tests on a Pixel 7 profile plus 320/360/390/430/tablet/desktop; a 56-match pool phase entered through the UI; unit tests for score options and drafts.
+
+### Stage 4 — delivered
+
+- [x] **Standings → finals:** after result 56 the app moves to standings review on its own. Qualification is blocked while a qualifying tie is unsettled, and withdrawn teams are excluded. One confirmation creates SF1 (A1 v B2, court 1), SF2 (B1 v A2, court 2), the Bronze (court 2) and the Grand Final (court 1). Nothing starts on its own.
+- [x] **Championship:** a prominent **Start semi-finals** button (or **Start Semi-final N** when only one can start). The SF winners and losers fill the Grand Final and Bronze automatically. **Start Bronze playoff**, then **Start Grand Final**.
+- [x] **Grand Final safeguards:** a checklist shows that the Bronze is complete, that Plate starts are held, and which matches are still in progress (they may finish). An option pauses social courts and restores them afterwards. An explicit override starts the final anyway, and starting a Plate match during the final needs one too.
+- [x] **Grand Final stage:** a dedicated `grand_final` stage. The result banner names the champions; results and a podium follow.
+- [x] **Finals scoring:** the same score sheet, drafts, idempotency and stale protection as the pools. Still 4 taps per result. The sheet's heading now stays visible on short screens.
+- [x] **Wildcard Plate selection:** every non-qualifying, non-withdrawn team is listed with Plate / Social / Left. Select all, Clear, Generate and Skip are available. No team is entered automatically, and fewer than 2 entrants means no Plate. A live summary shows entrants, matches and byes.
+- [x] **Plate bracket:**
+  - single elimination for 2–12 entrants, with byes to the top seeds;
+  - seeding by pool position, wins, difference, points for, then the organiser's order;
+  - same-pool opening matches avoided by swapping teams of equal seed level;
+  - n − 1 matches; a bye is not a match and adds no stats;
+  - 12 entrants gives 4 byes, 4 opening matches, quarter-finals, semi-finals and a final.
+- [x] **Courts:** courts 1–2 are for the championship and 3–8 for the Plate and social play. A Plate match that can be played gets a free court automatically but never starts on its own. You can start all ready Plate matches, or one at a time, and you can move a match, mark a court social / unavailable / available, or borrow courts 1–2. Conflicts between teams and courts are rejected by the engine and the database.
+- [x] **Live (finals):** one dashboard for 8 courts, with the filters All / To score / Championship / Plate. It has the start banners, a "waiting for a free court" list and the next-court shortcut after a save.
+- [x] **Finals tab:** Championship / Plate / Results. The Plate bracket is stacked by round on a phone and shown in columns on desktop.
+- [x] **Social play:** a court marked social carries no matches and no scores.
+- [x] **Corrections:**
+  - pool corrections are allowed during the finals;
+  - affected bracket matches are updated and unaffected results kept;
+  - anything that replaces a team, discards a played result, restarts a match or rebuilds the Plate needs a plain-language preview and explicit confirmation first;
+  - changes are atomic and audited, and stale screens are rejected;
+  - if a correction creates a qualifying tie, that competition is frozen until the tie is settled.
+- [x] **Knockout withdrawals:** the opponent advances on a walkover, labelled as such and excluded from stats. If both teams have gone, the match is void and no one advances. A team that withdraws during the finals keeps its pool place.
+- [x] **Results:** a podium (champion, runner-up, bronze, 4th, Plate winner and runner-up), tournament stats that exclude forfeits, closest matches, finals results and the final pool tables.
+- [x] **Completion:** the championship and the Plate complete independently, and the Plate can continue after the Grand Final. The event is complete only when both are, and nothing is archived automatically.
+- [x] **Tests:** 191 unit/API tests (47 new for Stage 4) and 49 Playwright tests (13 new), including 6 full finals simulations through the real Worker, D1 and browser. With full participation there are 71 fixtures; from the end of pool play to the podium took 76 organiser taps.
 
 ---
 
@@ -305,8 +334,8 @@ Scenarios this covers:
 registration ⇄ pool_draw ─ConfirmPools→ pool_play (rounds 1–7) ─56th result→ standings_review
                                                      ▲                               │ ConfirmStandings
                                                      └──── reinstate (reverts) ──────┤
-                                                                                     ▼ (Stage 4)
-                                              completed ← grand_final ← finals (SFs, Bronze, Plate)
+                                                                                     ▼
+                                              completed ⇄ grand_final ⇄ finals (SFs, Bronze, Plate)
 ```
 
 | Stage | Allowed | Blocked |
@@ -315,14 +344,16 @@ registration ⇄ pool_draw ─ConfirmPools→ pool_play (rounds 1–7) ─56th r
 | `pool_draw` | Regenerate; discard back to registration; edit teams; confirm | Scores |
 | `pool_play` | Start round, start match early, move match, court status, record or correct scores, withdraw or reinstate, resolve ties, team name changes, confirmed spelling fixes | Membership changes, redraw, scoring format |
 | `standings_review` | Corrections, ties, withdrawals, confirm standings | Rounds |
-| `finals` / `grand_final` / `completed` | Stage 4 | — |
+| `finals` | Start semis / Bronze / Plate matches, scores and corrections (with bracket impact), Plate selection, withdrawals, courts | Pool rounds, Plate on/off setting |
+| `grand_final` | Everything in `finals`; other starts need an override | — |
+| `completed` | Corrections (with impact preview), results | New starts |
 | archived | Read only | Every command (`ARCHIVED`) |
 
 **Standings confirmation.** It stores a fingerprint of every pool result, withdrawal and tie resolution. Later changes are handled like this:
 - A change that leaves the order identical keeps the standings confirmed. The confirmation is refreshed automatically and logged.
 - A change that alters the order or creates a new tie needs `confirmImpact`. The response explains the impact first, showing before and after positions and qualifiers. Confirming clears the standings confirmation.
 
-Stage 4 will extend the same mechanism to void and rebuild affected bracket matches, which are never deleted.
+During the finals the same mechanism covers brackets. Affected matches are updated in place and are never deleted. A discarded result is voided and audited, and an emptied Plate is voided and rebuilt. The stage moves between `finals`, `grand_final` and `completed` according to the matches, so a correction can reopen a completed event.
 
 ---
 
@@ -418,13 +449,23 @@ More on ranking:
 | D11 | Scores outside 0–15 are rejected by the database too | The cap of 15 makes this a hard invariant |
 | D12 | `@cloudflare/vitest-plugin`, the renamed pool-workers package, runs API tests in the real Workers runtime with real local D1 | Tests exercise real SQL, constraints and batch atomicity |
 | D13 | No routing library in the web app either: five tabs as `/admin/<tab>` with the History API | Five fixed screens; no dependency (approved with D2) |
-| D14 | Plain, high-contrast design with system fonts, big numbers and no decorative visuals | Organiser's request: simple to read outdoors; no font download |
-| D15 | Score entry = pick winner, then loser's score (one tap each); typed entry as a fallback | Every valid result is fixed by the winner and the loser's score: 4 taps per result |
+| D14 | Plain, high-contrast design with system fonts, big numbers and no decorative visuals | Organiser's request: simple to read outdoors; no font download (approved) |
+| D15 | Score entry = pick winner, then loser's score (one tap each); typed entry as a fallback | Every valid result is fixed by the winner and the loser's score: 4 taps per result (approved) |
 | D16 | No confirmation dialog for routine saves; the sheet closes only after the server confirms | Speed without ever showing an unconfirmed result |
-| D17 | Unsaved entries stored in localStorage per tournament, with their idempotency key; an interrupted "saving" entry reloads as "not saved" | A retry after a lost response can only resolve to the single result the server already has |
-| D18 | API calls use `redirect: 'manual'` and treat redirects or HTML as "signed out" | An expired Cloudflare Access session must never be mistaken for success or a network error |
-| D19 | After a save, a toast offers the next outstanding court | Next court is one tap away; Live keeps its scroll position |
+| D17 | Unsaved entries stored in localStorage per tournament, with their idempotency key; an interrupted "saving" entry reloads as "not saved" | A retry after a lost response can only resolve to the single result the server already has (approved) |
+| D18 | API calls use `redirect: 'manual'` and treat redirects or HTML as "signed out" | An expired Cloudflare Access session must never be mistaken for success or a network error (approved) |
+| D19 | After a save, a toast offers the next outstanding court | Next court is one tap away; Live keeps its scroll position (approved) |
 | D20 | Browser tests run against `wrangler dev` with a throwaway local D1 database (`scripts/e2e-server.sh`) | Real Worker, real SQL, nothing remote |
+| D21 | Confirming standings creates all four championship matches at once; SF winners and losers fill the Grand Final and Bronze automatically | No bracket admin; the organiser only starts matches |
+| D22 | A qualifying tie created by a correction freezes that competition: its unstarted matches keep their teams and cannot start until the tie is settled | Never plays a match between the wrong teams; the organiser is told why |
+| D23 | Changing the Plate entrant count rebuilds the Plate (old matches voided, with a preview) only while no Plate match has been played or started; afterwards the Plate is locked | Keeps byes and seeding right without risking played results |
+| D24 | Same-pool avoidance swaps teams within a seed level (1↔2, 3↔4 …), choosing the fewest same-pool matches, then the fewest swaps, then the lowest seeds | Byes still go to the top two/four; seeding changes as little as possible |
+| D25 | Plate matches are given courts 3–8 automatically; courts 1–2 can be borrowed by a manual move | Championship courts stay free without forbidding sensible use |
+| D26 | A team withdrawing in the finals keeps its pool place (its remaining knockout matches are walkovers); a pool-play withdrawal cannot be undone after the finals begin | Final standings and qualification stay stable |
+| D27 | Walkover results are not editable as scores; undo the withdrawal instead | A walkover is not a played result |
+| D28 | "Left" on the Plate list only records that the team went home; it does not withdraw them | Withdrawal is a separate, deliberate action |
+| D29 | The Grand Final can start before the Bronze is finished with an explicit override; Plate starts during the final need an override too | Safeguards by default, never a dead end |
+| D30 | Ending a Plate early awards no Plate winner | A partial bracket has no honest winner |
 
 ---
 
@@ -443,6 +484,8 @@ More on ranking:
 | `tests/engine/simulation` | 12 seeded full pool phases (both scoring modes, corrections, withdrawals) with invariants checked after every command |
 | `tests/engine/boundaries` | The engine has no I/O or framework imports |
 | `tests/api/auth` | Every admin route without a token, wrong key, audience, issuer, expired token, non-organiser, fail-closed configuration, dev bypass scope, CSRF and content type, public read-only, security headers |
+| `tests/engine/finals` | Championship generation and progression, Grand Final safeguards and override, social pause/restore, Plate for every size 0–12 (n − 1 matches, byes, round names), seeding and same-pool avoidance, courts and conflicts, corrections with impact (keep / replace / void / rebuild), tie freeze, walkovers and double withdrawals, completion order, a 71-fixture simulation |
+| `tests/api/finals` | 71 fixtures through the API + D1 with identical state after reload; a refused correction changes nothing; stale and idempotent replays; walkovers, rebuilds and the Grand Final pause survive reloads; malformed finals commands rejected |
 | `tests/api/persistence` | Persistence after reload; **save → connection lost → retry**; save never arrived → retry; identical resubmission; key reuse; 5 simultaneous duplicates; 8 concurrent saves; stale correction; invalid scores; malformed payloads; atomic rollback on conflict; DB constraints against direct writes; full pool phase through API + D1; demo isolation; ETag/304; public page toggle |
 
 | `tests/web/scores`, `tests/web/drafts` | Every quick-score option is a valid result in both modes (and win-by-two covers every valid result); typed-score parsing; draft scoping, interrupted saves, malformed storage, pruning |
@@ -456,21 +499,21 @@ More on ranking:
 | `resilience` | Failed save never shown as complete, survives reload, retries with one key; lost response replays without a duplicate, or clears on reload; offline banner; stale result from another device; 401 / 403 / 503 / expired-Access redirect / unreachable / loading screens |
 | `standings` | Automatic standings review; three-way tie blocks confirmation until settled; qualifiers; confirmed standings; Finals preview; withdrawal → 11–0 forfeits labelled on Live and standings, and undo; court unavailable / waiting reason / start early / move |
 | `full-pool-phase` | All 56 results entered through the UI: 4 taps each, one audit entry each, no drafts left, automatic standings review |
-| `viewports` | 320, 360, 390, 430, tablet, desktop: no sideways scrolling on any screen, tap targets ≥ 40 px, inputs ≥ 16 px (no zoom); screenshots in `docs/screenshots/` |
+| `finals` | Six full simulations: (1) no Plate; (2) full participation through the phone: 71 fixtures, podium, Plate winner, tap count; (3) 7-team Plate with a bye; (4) semi-finalist withdraws, Plate correction with preview; (5) championship first, Plate completes later; (6) pool correction that changes a qualifier rebuilds the bracket after a preview. Plus the Grand Final checklist, social pause and override |
+| `viewports` | 320, 360, 390, 430, tablet, desktop: no sideways scrolling on any screen (pool and finals screens), tap targets ≥ 40 px, inputs ≥ 16 px (no zoom); screenshots in `docs/screenshots/` |
 
 Every browser test also fails on any uncaught page error.
 
-Planned for later stages: performance on a real phone and network, all Plate sizes, finals, and the restore procedure.
+Planned for later stages: performance on a real phone and network, the public portal, and the restore procedure.
 
 ---
 
 ## 10. Open items / known limitations
 
-1. **Finals, Plate, public portal, export/restore and demo tools** are shown as "coming later" in the UI and are not functional (Stages 4–6).
-2. **Pool corrections during the finals stages** are refused for now. Stage 4 adds impact handling for brackets.
-3. **The public snapshot is basic.** Stage 5 adds caching, polling behaviour and the portal itself.
-4. **Export and restore are not built yet** (Stage 5/6). D1 Time Travel is the safety net in the meantime.
-5. **Retry limit under contention.** The write guard serialises all writes in a tournament. Under extreme contention, say dozens of simultaneous writers, a request can exhaust its 12 retries and return `409 CONFLICT`, with nothing applied, safe to retry. This is not expected with one organiser.
-6. **Grand Final stage.** `grand_final` exists in the schema; its behaviour (pausing other courts) is defined in Stage 4.
-7. **Not yet tried on the organiser's own phone.** Tested in Chromium with Android device emulation; a real-device check over mobile data is recommended before competition day.
-8. **Score sheet on very short screens.** At 320 × 640 the sheet is taller than the screen, so its court heading scrolls out of view once a score is picked; the Save button stays visible (tested).
+1. **Public portal, export/restore and demo tools** are shown as "coming later" in the UI and are not functional (Stages 5–6).
+2. **The public snapshot is basic.** Stage 5 adds caching, polling behaviour, the portal itself and the public podium.
+3. **Export and restore are not built yet** (Stage 5/6). D1 Time Travel is the safety net in the meantime.
+4. **Retry limit under contention.** The write guard serialises all writes in a tournament. Under extreme contention, say dozens of simultaneous writers, a request can exhaust its 12 retries and return `409 CONFLICT`, with nothing applied, safe to retry. This is not expected with one organiser.
+5. **Not yet tried on the organiser's own phone.** Tested in Chromium with Android device emulation; a real-device check over mobile data is recommended before competition day.
+6. **Plate selection summary on long lists.** The entrant summary and Generate button sit below the team list rather than staying pinned on screen; with 12 candidates that is one scroll on a phone.
+7. **Plate after it has started.** Teams cannot be added to or removed from a Plate once a Plate match has been played or started (D23); a withdrawal is the only change and gives walkovers.

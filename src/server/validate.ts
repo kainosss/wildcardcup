@@ -4,7 +4,7 @@
 import type { Command } from '../engine';
 import { HttpError } from './http';
 
-type FieldType = 'string' | 'number' | 'boolean' | 'string|null' | 'string[]';
+type FieldType = 'string' | 'number' | 'boolean' | 'string|null' | 'string[]' | 'choices' | 'tiebreaks';
 type Spec = Record<string, { type: FieldType; optional?: boolean }>;
 
 const req = (type: FieldType) => ({ type });
@@ -18,7 +18,12 @@ const SPECS: Record<Command['type'], Spec> = {
   ReturnToRegistration: {},
   ConfirmPools: {},
   StartNextRound: {},
-  StartMatch: { matchId: req('string') },
+  StartMatch: { matchId: req('string'), override: opt('boolean'), pauseSocial: opt('boolean') },
+  StartSemiFinals: {},
+  StartReadyPlateMatches: { override: opt('boolean') },
+  GeneratePlate: { entries: req('choices'), tiebreaks: opt('tiebreaks'), confirmImpact: opt('boolean') },
+  SkipPlate: {},
+  ClosePlate: {},
   MoveMatch: { matchId: req('string'), court: req('number') },
   RecordScore: {
     matchId: req('string'),
@@ -54,8 +59,31 @@ function matches(type: FieldType, v: unknown): boolean {
     case 'string|null':
       return v === null || (typeof v === 'string' && v.length <= 500);
     case 'string[]':
-      return Array.isArray(v) && v.length <= 16 && v.every((x) => typeof x === 'string' && x.length <= 100);
+      return isIdList(v);
+    case 'choices':
+      return (
+        !!v &&
+        typeof v === 'object' &&
+        !Array.isArray(v) &&
+        Object.keys(v).length <= 16 &&
+        Object.entries(v).every(([k, c]) => k.length <= 100 && (c === 'entered' || c === 'social' || c === 'withdrawn'))
+      );
+    case 'tiebreaks':
+      return (
+        Array.isArray(v) &&
+        v.length <= 8 &&
+        v.every((t) => {
+          if (!t || typeof t !== 'object' || Array.isArray(t)) return false;
+          const keys = Object.keys(t);
+          const o = t as Record<string, unknown>;
+          return keys.length === 2 && typeof o.groupKey === 'string' && o.groupKey.length <= 2000 && isIdList(o.orderedTeamIds);
+        })
+      );
   }
+}
+
+function isIdList(v: unknown): v is string[] {
+  return Array.isArray(v) && v.length <= 16 && v.every((x) => typeof x === 'string' && x.length <= 100);
 }
 
 export function parseCommand(raw: unknown): Command {

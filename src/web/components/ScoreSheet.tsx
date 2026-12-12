@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { checkScore, type Match, type StandingsImpact, type Team } from '../../engine';
+import { checkScore, matchLabel, type Match, type Team } from '../../engine';
 import { ApiError, NetworkError, type CommandResult } from '../lib/api';
 import { players, resultText } from '../lib/labels';
 import { parseScore, quickScores, toSides } from '../lib/scores';
 import { useStore } from '../lib/store';
 import { IconCheck, IconClose } from './icons';
+import { ImpactPreview, inFinals, type Impact } from './Impact';
 
 type Phase = 'edit' | 'saving' | 'failed' | 'stale' | 'impact';
 
@@ -29,7 +30,7 @@ export function ScoreSheet({ matchId, onClose, onSaved }: { matchId: string; onC
   const [reason, setReason] = useState(draft?.reason ?? '');
   const [phase, setPhase] = useState<Phase>(draft?.status === 'failed' ? 'failed' : 'edit');
   const [message, setMessage] = useState<string | null>(draft?.error ?? null);
-  const [impact, setImpact] = useState<StandingsImpact | null>(null);
+  const [impact, setImpact] = useState<Impact | null>(null);
   const firstRef = useRef<HTMLButtonElement>(null);
   const savingRef = useRef(false);
 
@@ -97,7 +98,7 @@ export function ScoreSheet({ matchId, onClose, onSaved }: { matchId: string; onC
         setPhase('stale');
         setMessage(e.message);
       } else if (e instanceof ApiError && e.code === 'IMPACT_CONFIRMATION_REQUIRED') {
-        setImpact((e.body.details?.impact as StandingsImpact) ?? null);
+        setImpact((e.body.details?.impact as Impact) ?? null);
         setPhase('impact');
         setMessage(e.message);
       } else {
@@ -168,7 +169,16 @@ export function ScoreSheet({ matchId, onClose, onSaved }: { matchId: string; onC
       <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
         <div className="sheet-head">
           <h2 id="sheet-title">
-            Court {match.court} {match.pool && <span className={`tag pool-${match.pool}`}>Pool {match.pool}</span>}
+            {match.competition === 'pool' ? (
+              <>
+                Court {match.court} <span className={`tag pool-${match.pool}`}>Pool {match.pool}</span>
+              </>
+            ) : (
+              <>
+                {matchLabel(match, state)}
+                <small className="sheet-sub">{match.court ? `Court ${match.court}` : 'No court'}</small>
+              </>
+            )}
           </h2>
           <button className="icon-btn" onClick={onClose} disabled={busy} aria-label="Close">
             <IconClose />
@@ -252,16 +262,17 @@ export function ScoreSheet({ matchId, onClose, onSaved }: { matchId: string; onC
         {phase === 'impact' && (
           <div className="panel warn" role="alert">
             <p>
-              <strong>This changes the confirmed final standings.</strong> If you continue, the standings will need confirming again.
+              <strong>{inFinals(state) ? 'This correction changes the finals.' : 'This changes the confirmed final standings.'}</strong>{' '}
+              {inFinals(state) ? 'Check what changes below before applying it.' : 'If you continue, the standings will need confirming again.'}
             </p>
-            <ImpactSummary impact={impact} teams={teams} />
+            <ImpactPreview impact={impact} state={state} teams={teams} />
           </div>
         )}
 
         <div style={{ marginTop: 10 }}>
           {phase === 'impact' ? (
             <button className="btn primary block big" onClick={() => void save(true)}>
-              Save correction and update standings
+              {inFinals(state) ? 'Apply correction and update the bracket' : 'Save correction and update standings'}
             </button>
           ) : (
             <button className="btn go block big" onClick={() => void save()} disabled={!canSave} aria-busy={busy}>
@@ -282,42 +293,5 @@ export function ScoreSheet({ matchId, onClose, onSaved }: { matchId: string; onC
         </div>
       </div>
     </div>
-  );
-}
-
-function ImpactSummary({ impact, teams }: { impact: StandingsImpact | null; teams: Map<string, Team> }) {
-  if (!impact) return null;
-  const name = (entry: string) => {
-    const [pos, id] = entry.split(':');
-    return `${pos}. ${players(teams.get(id!))}`;
-  };
-  return (
-    <>
-      {impact.pools
-        .filter((p) => p.before.join() !== p.after.join())
-        .map((p) => (
-          <div key={p.pool}>
-            <h3>Pool {p.pool}</h3>
-            <div className="row" style={{ alignItems: 'flex-start' }}>
-              <div className="grow">
-                <div className="label">Now</div>
-                <ol className="muted" style={{ paddingLeft: 0, listStyle: 'none', margin: 0, fontSize: 15 }}>
-                  {p.before.map((e) => (
-                    <li key={e}>{name(e)}</li>
-                  ))}
-                </ol>
-              </div>
-              <div className="grow">
-                <div className="label">After</div>
-                <ol style={{ paddingLeft: 0, listStyle: 'none', margin: 0, fontSize: 15 }}>
-                  {p.after.map((e) => (
-                    <li key={e}>{name(e)}</li>
-                  ))}
-                </ol>
-              </div>
-            </div>
-          </div>
-        ))}
-    </>
   );
 }

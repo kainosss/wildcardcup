@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { expect, test, cmd, expectNoHorizontalOverflow, load, playRounds, toPoolPlay } from './helpers';
+import { expect, test, cmd, enterPlate, expectNoHorizontalOverflow, load, playRounds, toFinals, toPoolPlay } from './helpers';
 
 const SIZES = [
   { name: '320', width: 320, height: 640, mobile: true },
@@ -19,7 +19,8 @@ async function expectTapTargets(page: Page) {
   const small = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('button, a[href], input, select')]
       .filter((el) => el.offsetParent !== null && !el.closest('.link-btn') && !el.classList.contains('link-btn'))
-      .map((el) => ({ el: (el.textContent || el.getAttribute('aria-label') || el.tagName).trim().slice(0, 30), h: el.getBoundingClientRect().height }))
+      // A checkbox counts with its label: the whole row is the tap target.
+      .map((el) => ({ el: (el.textContent || el.getAttribute('aria-label') || el.tagName).trim().slice(0, 30), h: (el.closest('label') ?? el).getBoundingClientRect().height }))
       .filter((x) => x.h < 40),
   );
   expect(small, 'tap targets under 40px').toEqual([]);
@@ -79,6 +80,73 @@ for (const size of SIZES) {
       await page.getByRole('button', { name: /^Courts/ }).click();
       await expectNoHorizontalOverflow(page);
       if (key) await page.screenshot({ path: `${SHOTS}/courts-${size.name}.png` });
+    });
+
+    test('finals screens fit: live courts, Plate choice and bracket, Grand Final, podium', async ({ page, request }) => {
+      const shot = size.name === '390' || size.name === '320' || size.name === 'desktop';
+      const check = async (file: string, fullPage = false) => {
+        await expectNoHorizontalOverflow(page);
+        await expectNoZoomInputs(page);
+        await expectTapTargets(page);
+        if (shot) await page.screenshot({ path: `${SHOTS}/${file}-${size.name}.png`, fullPage });
+      };
+      const id = await toFinals(request);
+      await page.goto('/admin/finals');
+      await expect(page.getByTestId('plate-candidates')).toBeVisible();
+      await page.getByRole('button', { name: 'Select all' }).click();
+      await check('plate-choice');
+      await enterPlate(request, id, 12);
+      await cmd(request, id, { type: 'StartSemiFinals' });
+      await cmd(request, id, { type: 'StartReadyPlateMatches' });
+      await page.goto('/admin/live');
+      await expect(page.getByTestId('court-1')).toContainText('Semi-final 1');
+      await check('finals-live');
+      await page.getByTestId('court-1').getByRole('button', { name: 'Enter score' }).click();
+      await page.getByRole('dialog').locator('.pick-team button').first().click();
+      await page.getByRole('dialog').getByRole('button', { name: '11–8', exact: true }).click();
+      await expect(page.getByRole('dialog').getByRole('heading', { name: /Semi-final 1/ })).toBeInViewport();
+      await expect(page.getByRole('dialog').getByRole('button', { name: 'Save result' })).toBeInViewport();
+      await check('finals-score-sheet');
+      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+      await page.goto('/admin/finals');
+      await page.getByRole('tab', { name: 'Plate' }).click();
+      await check('plate-bracket', size.name === '390');
+      await page.getByRole('tab', { name: 'Championship' }).click();
+      await check('championship', size.name === '390');
+
+      // Semis and Bronze done: the Grand Final panel and its checklist.
+      let { state } = await load(request, id);
+      for (const slot of ['C-SF1', 'C-SF2']) await cmd(request, id, { type: 'RecordScore', matchId: state.matches.find((m) => m.slot === slot)!.id, scoreA: 11, scoreB: 6 });
+      ({ state } = await load(request, id));
+      const br = state.matches.find((m) => m.slot === 'C-BR')!;
+      await cmd(request, id, { type: 'StartMatch', matchId: br.id });
+      await cmd(request, id, { type: 'RecordScore', matchId: br.id, scoreA: 11, scoreB: 9 });
+      await cmd(request, id, { type: 'SetCourtStatus', court: 8, status: 'social' });
+      await page.goto('/admin/live');
+      await expect(page.getByTestId('gf-hero')).toBeVisible();
+      await check('grand-final-ready');
+      await page.getByTestId('gf-hero').getByRole('button', { name: 'Start Grand Final' }).click();
+      await expect(page.getByRole('alertdialog')).toBeVisible();
+      await check('grand-final-checklist');
+      await page.getByRole('alertdialog').getByRole('button', { name: /^Start/ }).click();
+      await expect(page.getByRole('alertdialog')).toBeHidden();
+      ({ state } = await load(request, id));
+      const gf = state.matches.find((m) => m.slot === 'C-GF')!;
+      await cmd(request, id, { type: 'RecordScore', matchId: gf.id, scoreA: 11, scoreB: 9 });
+      // Finish the Plate so the podium is complete.
+      for (let i = 0; i < 30; i++) {
+        ({ state } = await load(request, id));
+        if (state.stage === 'completed') break;
+        const going = state.matches.find((m) => m.status === 'in_progress');
+        if (going) await cmd(request, id, { type: 'RecordScore', matchId: going.id, scoreA: 11, scoreB: 7 });
+        else await cmd(request, id, { type: 'StartReadyPlateMatches' });
+      }
+      await page.goto('/admin/live');
+      await expect(page.getByTestId('champion-banner')).toBeVisible();
+      await check('finals-complete');
+      await page.goto('/admin/finals');
+      await expect(page.getByTestId('podium')).toBeVisible();
+      await check('podium', true);
     });
 
     test('registration and draw screens fit', async ({ page, request }) => {

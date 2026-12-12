@@ -4,6 +4,7 @@
 import type {
   Court,
   Match,
+  PlateEntry,
   ResultAuditEntry,
   Team,
   TiebreakResolution,
@@ -19,13 +20,14 @@ const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
 export async function loadState(db: D1Database, tournamentId: string): Promise<TournamentState | null> {
   // A read batch runs as one transaction, so the snapshot is consistent.
-  const [t, teams, players, matches, courts, ties] = await db.batch<Row>([
+  const [t, teams, players, matches, courts, ties, plate] = await db.batch<Row>([
     db.prepare('SELECT * FROM tournaments WHERE id = ?').bind(tournamentId),
     db.prepare('SELECT * FROM teams WHERE tournament_id = ? ORDER BY number').bind(tournamentId),
     db.prepare('SELECT * FROM players WHERE tournament_id = ? ORDER BY team_id, slot').bind(tournamentId),
     db.prepare('SELECT * FROM matches WHERE tournament_id = ? ORDER BY round, slot').bind(tournamentId),
     db.prepare('SELECT * FROM courts WHERE tournament_id = ? ORDER BY number').bind(tournamentId),
     db.prepare('SELECT * FROM tiebreak_resolutions WHERE tournament_id = ? ORDER BY group_key').bind(tournamentId),
+    db.prepare('SELECT * FROM plate_entries WHERE tournament_id = ? ORDER BY team_id').bind(tournamentId),
   ]);
   const tr = t!.results[0];
   if (!tr) return null;
@@ -48,6 +50,9 @@ export async function loadState(db: D1Database, tournamentId: string): Promise<T
     standingsConfirmedHash: str(tr.standings_confirmed_hash),
     publicVisible: tr.public_visible === 1,
     plateEnabled: tr.plate_enabled === 1,
+    plateStatus: tr.plate_status as TournamentState['plateStatus'],
+    plateGeneration: Number(tr.plate_generation),
+    plateEntries: plate!.results.map((r) => ({ teamId: String(r.team_id), choice: r.choice as PlateEntry['choice'] })),
     version: Number(tr.version),
     createdAt: String(tr.created_at),
     archivedAt: str(tr.archived_at),
@@ -67,6 +72,7 @@ export async function loadState(db: D1Database, tournamentId: string): Promise<T
         poolSlot: num(r.pool_slot),
         withdrawnAt: str(r.withdrawn_at),
         withdrawalReason: str(r.withdrawal_reason),
+        withdrawnInFinals: r.withdrawn_in_finals === 1,
         players: [toPlayer(ps.find((p) => p.slot === 1), 1), toPlayer(ps.find((p) => p.slot === 2), 2)],
       };
     }),
@@ -87,6 +93,8 @@ export async function loadState(db: D1Database, tournamentId: string): Promise<T
         resultType: str(r.result_type) as Match['resultType'],
         revision: Number(r.revision),
         updatedAt: String(r.updated_at),
+        sourceA: str(r.source_a),
+        sourceB: str(r.source_b),
       }),
     ),
     courts: courts!.results.map(
@@ -146,7 +154,8 @@ export function buildPersistBatch(db: D1Database, p: PersistInput): D1PreparedSt
     db
       .prepare(
         `UPDATE tournaments SET name = ?, event_date = ?, stage = ?, scoring_mode = ?, current_round = ?,
-           standings_confirmed_hash = ?, public_visible = ?, plate_enabled = ?, archived_at = ?, version = version + 1
+           standings_confirmed_hash = ?, public_visible = ?, plate_enabled = ?, plate_status = ?, plate_generation = ?,
+           archived_at = ?, version = version + 1
          WHERE id = ? AND version = ?`,
       )
       .bind(
@@ -158,6 +167,8 @@ export function buildPersistBatch(db: D1Database, p: PersistInput): D1PreparedSt
         after.standingsConfirmedHash,
         after.publicVisible ? 1 : 0,
         after.plateEnabled ? 1 : 0,
+        after.plateStatus,
+        after.plateGeneration,
         after.archivedAt,
         tid,
         before.version,
@@ -189,15 +200,19 @@ export function buildPersistBatch(db: D1Database, p: PersistInput): D1PreparedSt
   for (const t of newTeams) {
     s.push(
       db
-        .prepare('INSERT INTO teams (id, tournament_id, number, name, pool, pool_slot, withdrawn_at, withdrawal_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(t.id, tid, t.number, t.name, t.pool, t.poolSlot, t.withdrawnAt, t.withdrawalReason),
+        .prepare(
+          'INSERT INTO teams (id, tournament_id, number, name, pool, pool_slot, withdrawn_at, withdrawal_reason, withdrawn_in_finals) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        )
+        .bind(t.id, tid, t.number, t.name, t.pool, t.poolSlot, t.withdrawnAt, t.withdrawalReason, t.withdrawnInFinals ? 1 : 0),
     );
   }
   for (const t of changedTeams) {
     s.push(
       db
-        .prepare('UPDATE teams SET number = ?, name = ?, pool = ?, pool_slot = ?, withdrawn_at = ?, withdrawal_reason = ? WHERE id = ? AND tournament_id = ?')
-        .bind(t.number, t.name, t.pool, t.poolSlot, t.withdrawnAt, t.withdrawalReason, t.id, tid),
+        .prepare(
+          'UPDATE teams SET number = ?, name = ?, pool = ?, pool_slot = ?, withdrawn_at = ?, withdrawal_reason = ?, withdrawn_in_finals = ? WHERE id = ? AND tournament_id = ?',
+        )
+        .bind(t.number, t.name, t.pool, t.poolSlot, t.withdrawnAt, t.withdrawalReason, t.withdrawnInFinals ? 1 : 0, t.id, tid),
     );
   }
   for (const pl of playersToInsert) {
@@ -230,10 +245,13 @@ export function buildPersistBatch(db: D1Database, p: PersistInput): D1PreparedSt
         db
           .prepare(
             `INSERT INTO matches (id, tournament_id, competition, slot, pool, round, team_a_id, team_b_id, court, status,
-               score_a, score_b, winner_team_id, result_type, revision, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               score_a, score_b, winner_team_id, result_type, revision, updated_at, source_a, source_b)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .bind(m.id, tid, m.competition, m.slot, m.pool, m.round, m.teamAId, m.teamBId, m.court, m.status, m.scoreA, m.scoreB, m.winnerTeamId, m.resultType, m.revision, m.updatedAt),
+          .bind(
+            m.id, tid, m.competition, m.slot, m.pool, m.round, m.teamAId, m.teamBId, m.court, m.status,
+            m.scoreA, m.scoreB, m.winnerTeamId, m.resultType, m.revision, m.updatedAt, m.sourceA ?? null, m.sourceB ?? null,
+          ),
       );
     } else {
       s.push(
@@ -279,6 +297,14 @@ export function buildPersistBatch(db: D1Database, p: PersistInput): D1PreparedSt
     );
   }
 
+  // ---- Plate participation (small: rewrite when it changes)
+  if (JSON.stringify(before.plateEntries) !== JSON.stringify(after.plateEntries)) {
+    s.push(db.prepare('DELETE FROM plate_entries WHERE tournament_id = ?').bind(tid));
+    for (const e of after.plateEntries) {
+      s.push(db.prepare('INSERT INTO plate_entries (tournament_id, team_id, choice) VALUES (?, ?, ?)').bind(tid, e.teamId, e.choice));
+    }
+  }
+
   // ---- append-only history
   for (const a of p.audit) {
     s.push(
@@ -300,7 +326,7 @@ export function buildPersistBatch(db: D1Database, p: PersistInput): D1PreparedSt
 }
 
 function teamRow(t: Team): string {
-  return JSON.stringify([t.number, t.name, t.pool, t.poolSlot, t.withdrawnAt, t.withdrawalReason]);
+  return JSON.stringify([t.number, t.name, t.pool, t.poolSlot, t.withdrawnAt, t.withdrawalReason, Boolean(t.withdrawnInFinals)]);
 }
 
 export async function insertTournament(db: D1Database, t: TournamentState): Promise<void> {
@@ -308,10 +334,13 @@ export async function insertTournament(db: D1Database, t: TournamentState): Prom
     db
       .prepare(
         `INSERT INTO tournaments (id, kind, name, event_date, stage, scoring_mode, current_round, standings_confirmed_hash,
-           public_visible, plate_enabled, version, created_at, archived_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL)`,
+           public_visible, plate_enabled, plate_status, plate_generation, version, created_at, archived_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL)`,
       )
-      .bind(t.id, t.kind, t.name, t.eventDate, t.stage, t.scoringMode, t.currentRound, t.standingsConfirmedHash, t.publicVisible ? 1 : 0, t.plateEnabled ? 1 : 0, t.createdAt),
+      .bind(
+        t.id, t.kind, t.name, t.eventDate, t.stage, t.scoringMode, t.currentRound, t.standingsConfirmedHash,
+        t.publicVisible ? 1 : 0, t.plateEnabled ? 1 : 0, t.plateStatus, t.plateGeneration, t.createdAt,
+      ),
     ...t.courts.map((c) =>
       db.prepare('INSERT INTO courts (tournament_id, number, manual_status, note) VALUES (?, ?, ?, ?)').bind(t.id, c.number, c.manualStatus, c.note),
     ),

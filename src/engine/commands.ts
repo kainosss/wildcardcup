@@ -5,6 +5,28 @@
 import { assertNoConflicts, assertValidCourt, activeMatchOnCourt, startBlocker } from './courts';
 import { EngineError, fail } from './errors';
 import { drawPools, generatePoolFixtures } from './fixtures';
+import {
+  allocatePlateCourts,
+  buildPlate,
+  championshipFixtures,
+  checkPlateStructure,
+  currentPlateMatches,
+  frozenCompetitions,
+  GF_PAUSE_NOTE,
+  grandFinalReadiness,
+  isFinalsStage,
+  isReady,
+  newMatch,
+  plateEligible,
+  plateEntrants,
+  plateSeeding,
+  PLATE_MIN_ENTRANTS,
+  reconcileKnockouts,
+  SLOT,
+  updateFinalsStage,
+  voidPlate,
+  type BracketChange,
+} from './knockout';
 import { checkScore } from './scoring';
 import { computePoolStandings, standingsConfirmed, standingsFingerprint, type PoolStandings } from './standings';
 import {
@@ -23,6 +45,7 @@ import {
   type CourtManualStatus,
   type EngineContext,
   type Match,
+  type PlateChoice,
   type ResultAuditEntry,
   type ScoringMode,
   type Stage,
@@ -39,7 +62,12 @@ export type Command =
   | { type: 'ReturnToRegistration' }
   | { type: 'ConfirmPools' }
   | { type: 'StartNextRound' }
-  | { type: 'StartMatch'; matchId: string }
+  | { type: 'StartMatch'; matchId: string; override?: boolean; pauseSocial?: boolean }
+  | { type: 'StartSemiFinals' }
+  | { type: 'StartReadyPlateMatches'; override?: boolean }
+  | { type: 'GeneratePlate'; entries: Record<string, PlateChoice>; tiebreaks?: { groupKey: string; orderedTeamIds: string[] }[]; confirmImpact?: boolean }
+  | { type: 'SkipPlate' }
+  | { type: 'ClosePlate' }
   | { type: 'MoveMatch'; matchId: string; court: number }
   | { type: 'RecordScore'; matchId: string; scoreA: number; scoreB: number; expectedRevision?: number; reason?: string | null; confirmImpact?: boolean }
   | { type: 'WithdrawTeam'; teamId: string; reason?: string | null; confirmImpact?: boolean }
@@ -63,6 +91,11 @@ export interface CommandResult {
 
 const PRE_PLAY: readonly Stage[] = ['registration', 'pool_draw'];
 const SCORABLE_POOL_STAGES: readonly Stage[] = ['pool_play', 'standings_review'];
+const FINALS: readonly Stage[] = ['finals', 'grand_final', 'completed'];
+/** Pool results stay correctable for the rest of the event, through the protected impact workflow. */
+const POOL_CORRECTION_STAGES: readonly Stage[] = [...SCORABLE_POOL_STAGES, ...FINALS];
+const KNOCKOUT_PLAY_STAGES: readonly Stage[] = ['finals', 'grand_final'];
+const PLATE_CHOICES: readonly PlateChoice[] = ['entered', 'social', 'withdrawn'];
 
 export function apply(input: TournamentState, command: Command, ctx: EngineContext): CommandResult {
   if (input.archivedAt) fail('ARCHIVED', 'This tournament has been archived.');
@@ -216,14 +249,160 @@ export function apply(input: TournamentState, command: Command, ctx: EngineConte
     }
 
     case 'StartMatch': {
-      requireStage(state, ['pool_play'], 'Matches can only be started during play.');
       const m = findMatch(state, command.matchId);
+      if (m.competition === 'pool') requireStage(state, ['pool_play'], 'Pool matches can only be started during pool play.');
+      else requireStage(state, KNOCKOUT_PLAY_STAGES, 'This match cannot be started now.');
+      const paused: number[] = [];
+      if (m.competition !== 'pool') {
+        assertNotFrozen(state, m);
+        if (m.slot === SLOT.FINAL) {
+          const ready = grandFinalReadiness(state);
+          const problems: string[] = [];
+          if (!ready.bronzeDone) problems.push('the Bronze playoff has not finished');
+          if (ready.inProgress.length > 0) problems.push(`${ready.inProgress.length} other match(es) are still being played`);
+          if (problems.length > 0 && !command.override) {
+            fail('GF_NOT_READY', `Before the Grand Final: ${problems.join(' and ')}.`, { readiness: ready });
+          }
+          if (command.pauseSocial) {
+            for (const c of state.courts) {
+              if (c.manualStatus !== 'social') continue;
+              c.manualStatus = 'unavailable';
+              c.note = GF_PAUSE_NOTE;
+              paused.push(c.number);
+            }
+          }
+        } else if (state.stage === 'grand_final' && !command.override) {
+          fail('GRAND_FINAL_IN_PROGRESS', 'The Grand Final is being played. Start this match anyway?');
+        }
+      }
       const blocker = startBlocker(state, m);
       if (blocker) fail(blocker.code, blocker.message);
       m.status = 'in_progress';
       m.updatedAt = ctx.now;
-      events.push({ type: 'match_started', payload: { matchId: m.id, court: m.court, round: m.round } });
-      r.outcome = { matchId: m.id };
+      events.push({ type: 'match_started', payload: { matchId: m.id, court: m.court, round: m.round, override: !!command.override, paused } });
+      r.outcome = { matchId: m.id, paused };
+      break;
+    }
+
+    case 'StartSemiFinals': {
+      requireStage(state, ['finals'], 'The semi-finals can be started once the standings are confirmed.');
+      if (frozenCompetitions(state).championship) fail('AWAITING_TIE', 'Resolve the standings tie that decides the qualifiers first.');
+      const semis = [SLOT.SF1, SLOT.SF2].map((slot) => state.matches.find((m) => m.slot === slot)!);
+      const started: string[] = [];
+      const waiting: { matchId: string; reason: string }[] = [];
+      for (const m of semis) {
+        if (m.status !== 'scheduled') continue;
+        const blocker = startBlocker(state, m);
+        if (blocker) waiting.push({ matchId: m.id, reason: blocker.message });
+        else {
+          m.status = 'in_progress';
+          m.updatedAt = ctx.now;
+          started.push(m.id);
+        }
+      }
+      if (started.length === 0) {
+        if (waiting.length > 0) fail('COURT_UNAVAILABLE', waiting.map((w) => w.reason).join(' '), { waiting });
+        fail('NOTHING_TO_START', 'Both semi-finals have already started.');
+      }
+      events.push({ type: 'semi_finals_started', payload: { started, waiting } });
+      r.outcome = { started, waiting };
+      break;
+    }
+
+    case 'StartReadyPlateMatches': {
+      requireStage(state, KNOCKOUT_PLAY_STAGES, 'Plate matches can be started during the finals.');
+      if (state.plateStatus !== 'active') fail('INVALID_STAGE', 'The Wildcard Plate has not been generated.');
+      if (frozenCompetitions(state).plate) fail('AWAITING_TIE', 'Resolve the Plate seeding tie first.');
+      if (state.stage === 'grand_final' && !command.override) {
+        fail('GRAND_FINAL_IN_PROGRESS', 'The Grand Final is being played. Start Plate matches anyway?');
+      }
+      const started: string[] = [];
+      for (const m of currentPlateMatches(state)) {
+        if (!isReady(m) || startBlocker(state, m)) continue;
+        m.status = 'in_progress';
+        m.updatedAt = ctx.now;
+        started.push(m.id);
+      }
+      if (started.length === 0) fail('NOTHING_TO_START', 'No Plate match is ready on a free court.');
+      events.push({ type: 'plate_matches_started', payload: { started, override: !!command.override } });
+      r.outcome = { started };
+      break;
+    }
+
+    case 'GeneratePlate': {
+      requireStage(state, ['finals', 'grand_final'], 'The Wildcard Plate is set up after the standings are confirmed.');
+      if (state.plateStatus === 'closed') fail('INVALID_STAGE', 'The Wildcard Plate has been closed.');
+      if (state.plateStatus === 'active' && plateHasStarted(state)) {
+        fail('PLATE_STARTED', 'Plate matches have already been played, so the entrants can no longer change.');
+      }
+      const entries = command.entries;
+      if (!entries || typeof entries !== 'object' || Array.isArray(entries)) fail('INVALID_INPUT', 'Plate choices are missing.');
+      const eligible = plateEligible(state);
+      const ids = new Set(eligible.map((row) => row.teamId));
+      for (const [id, choice] of Object.entries(entries)) {
+        if (!ids.has(id)) fail('INVALID_INPUT', 'Only eliminated teams that have not withdrawn can enter the Plate.', { teamId: id });
+        if (!PLATE_CHOICES.includes(choice)) fail('INVALID_INPUT', 'Unknown Plate choice.');
+      }
+      state.plateEntries = eligible
+        .map((row) => ({ teamId: row.teamId, choice: entries[row.teamId] ?? ('social' as const) }))
+        .sort((a, b) => (a.teamId < b.teamId ? -1 : 1));
+      for (const tb of command.tiebreaks ?? []) {
+        if (!tb || typeof tb.groupKey !== 'string' || !tb.groupKey.startsWith('plate|') || !Array.isArray(tb.orderedTeamIds)) {
+          fail('INVALID_INPUT', 'Invalid seeding order.');
+        }
+        state.tiebreaks = state.tiebreaks.filter((t) => t.groupKey !== tb.groupKey);
+        state.tiebreaks.push({ context: 'plate', groupKey: tb.groupKey, orderedTeamIds: tb.orderedTeamIds.slice(), createdAt: ctx.now });
+      }
+      const entrants = plateEntrants(state);
+      if (entrants.length < PLATE_MIN_ENTRANTS) {
+        if (state.plateStatus === 'active') voidPlate(state, ctx, audit, 'Wildcard Plate skipped');
+        state.plateStatus = 'skipped';
+        events.push({ type: 'plate_skipped', payload: { reason: 'not_enough_entrants', entrants: entrants.length } });
+        r.outcome = { entrants: entrants.length, skipped: true };
+        break;
+      }
+      const seeding = plateSeeding(state, entrants);
+      const ties = seeding.ties.filter((t) => t.requiresResolution);
+      if (ties.length > 0) fail('PLATE_SEED_TIES', 'Some entrants are level on every seeding measure. Put them in order first.', { ties });
+      const regenerated = state.plateStatus === 'active';
+      const n = buildPlate(state, ctx, audit, 'Wildcard Plate regenerated');
+      state.plateStatus = 'active';
+      const plate = currentPlateMatches(state);
+      events.push({ type: regenerated ? 'plate_regenerated' : 'plate_generated', payload: { entrants: n, matches: plate.length, seeds: seeding.order.map((row) => row.teamId) } });
+      r.outcome = { entrants: n, matches: plate.length, byes: plate.length > 0 ? bracketByes(n) : 0 };
+      break;
+    }
+
+    case 'SkipPlate': {
+      requireStage(state, ['finals', 'grand_final'], 'The Wildcard Plate is decided after the standings are confirmed.');
+      if (state.plateStatus === 'skipped') return unchanged(input, {});
+      if (state.plateStatus === 'closed') fail('INVALID_STAGE', 'The Wildcard Plate has already been closed.');
+      if (state.plateStatus === 'active' && plateHasStarted(state)) {
+        fail('PLATE_STARTED', 'Plate matches have already been played. Close the Plate instead.');
+      }
+      if (state.plateStatus === 'active') voidPlate(state, ctx, audit, 'Wildcard Plate skipped');
+      state.plateStatus = 'skipped';
+      events.push({ type: 'plate_skipped', payload: { reason: 'organiser' } });
+      break;
+    }
+
+    case 'ClosePlate': {
+      requireStage(state, ['finals', 'grand_final'], 'The Wildcard Plate can be closed during the finals.');
+      if (state.plateStatus !== 'active') fail('INVALID_STAGE', 'The Wildcard Plate is not running.');
+      const plate = currentPlateMatches(state);
+      if (plate.some((m) => m.status === 'in_progress')) fail('MATCH_IN_PROGRESS', 'Finish or move the Plate matches being played first.');
+      const voided: string[] = [];
+      for (const m of plate) {
+        if (m.status !== 'scheduled') continue;
+        m.status = 'void';
+        m.court = null;
+        m.revision++;
+        m.updatedAt = ctx.now;
+        voided.push(m.id);
+      }
+      state.plateStatus = 'closed';
+      events.push({ type: 'plate_closed', payload: { voided } });
+      r.outcome = { voided };
       break;
     }
 
@@ -234,6 +413,9 @@ export function apply(input: TournamentState, command: Command, ctx: EngineConte
       if (m.court === command.court) return unchanged(input, { matchId: m.id });
       const from = m.court;
       const target = state.courts.find((c) => c.number === command.court)!;
+      if (m.competition !== 'pool' && target.manualStatus !== 'available') {
+        fail('COURT_UNAVAILABLE', `Court ${command.court} is marked ${target.manualStatus}.`);
+      }
       let swappedWith: string | null = null;
       if (m.status === 'in_progress') {
         if (activeMatchOnCourt(state.matches, command.court, m.id)) {
@@ -259,7 +441,14 @@ export function apply(input: TournamentState, command: Command, ctx: EngineConte
 
     case 'RecordScore': {
       const m = findMatch(state, command.matchId);
-      if (m.competition === 'pool') requireStage(state, SCORABLE_POOL_STAGES, 'Pool results cannot be changed at this stage.');
+      if (m.competition === 'pool') requireStage(state, POOL_CORRECTION_STAGES, 'Pool results cannot be changed at this stage.');
+      else {
+        requireStage(state, FINALS, 'Finals results cannot be entered at this stage.');
+        if (!m.teamAId || !m.teamBId) fail('MATCH_NOT_PLAYABLE', 'Both teams must be known before a score is entered.');
+        if (m.status === 'completed' && m.resultType === 'forfeit') {
+          fail('MATCH_NOT_PLAYABLE', 'This was a walkover after a withdrawal. Reinstate the team to play the match instead.');
+        }
+      }
       if (m.status === 'scheduled') fail('MATCH_NOT_PLAYABLE', 'This match has not started yet.');
       if (m.status === 'void') fail('MATCH_NOT_PLAYABLE', 'This match was voided.');
       const check = checkScore(state.scoringMode, command.scoreA, command.scoreB);
@@ -296,11 +485,13 @@ export function apply(input: TournamentState, command: Command, ctx: EngineConte
     }
 
     case 'WithdrawTeam': {
-      requireStage(state, SCORABLE_POOL_STAGES, 'Withdrawals are handled during pool play or standings review.');
+      requireStage(state, [...SCORABLE_POOL_STAGES, 'finals', 'grand_final'], 'Withdrawals are handled during play.');
       const team = findTeam(state, command.teamId);
       if (team.withdrawnAt) fail('INVALID_STAGE', `${teamLabel(team)} has already withdrawn.`);
       team.withdrawnAt = ctx.now;
       team.withdrawalReason = cleanReason(command.reason);
+      // In the finals a withdrawal keeps the pool standing earned; opponents get walkovers (see reconcileKnockouts).
+      if (isFinalsStage(state.stage)) team.withdrawnInFinals = true;
       const forfeited: string[] = [];
       for (const m of state.matches) {
         if (m.competition !== 'pool' || (m.teamAId !== team.id && m.teamBId !== team.id)) continue;
@@ -322,9 +513,20 @@ export function apply(input: TournamentState, command: Command, ctx: EngineConte
     }
 
     case 'ReinstateTeam': {
-      requireStage(state, SCORABLE_POOL_STAGES, 'Withdrawals can only be undone during pool play or standings review.');
+      requireStage(state, [...SCORABLE_POOL_STAGES, ...FINALS], 'Withdrawals can only be undone during play.');
       const team = findTeam(state, command.teamId);
       if (!team.withdrawnAt) fail('INVALID_STAGE', `${teamLabel(team)} has not withdrawn.`);
+      if (isFinalsStage(state.stage)) {
+        if (!team.withdrawnInFinals) {
+          fail('INVALID_STAGE', `${teamLabel(team)} withdrew during pool play. That cannot be undone once the finals are set, because their forfeits decided the standings.`);
+        }
+        team.withdrawnAt = null;
+        team.withdrawalReason = null;
+        team.withdrawnInFinals = false;
+        events.push({ type: 'team_reinstated', payload: { teamId: team.id, restored: [] } });
+        r.outcome = { teamId: team.id, restored: [] };
+        break;
+      }
       team.withdrawnAt = null;
       team.withdrawalReason = null;
       const restored: string[] = [];
@@ -358,8 +560,9 @@ export function apply(input: TournamentState, command: Command, ctx: EngineConte
     }
 
     case 'ResolveTie': {
-      requireStage(state, SCORABLE_POOL_STAGES, 'Ties are resolved during pool play or standings review.');
-      const group = POOLS.flatMap((p) => computePoolStandings(input, p).tieGroups).find((g) => g.groupKey === command.groupKey);
+      requireStage(state, [...SCORABLE_POOL_STAGES, ...FINALS], 'Ties are resolved once matches have been played.');
+      const plateTies = isFinalsStage(state.stage) && state.plateStatus === 'active' ? plateSeeding(input, plateEntrants(input)).ties : [];
+      const group = [...POOLS.flatMap((p) => computePoolStandings(input, p).tieGroups), ...plateTies].find((g) => g.groupKey === command.groupKey);
       if (!group) fail('NOT_FOUND', 'That tie no longer exists. The standings may have changed.');
       const ids = group.teamIds;
       const ordered = command.orderedTeamIds;
@@ -386,9 +589,17 @@ export function apply(input: TournamentState, command: Command, ctx: EngineConte
         }
       }
       state.standingsConfirmedHash = standingsFingerprint(state);
-      const qualifiers = Object.fromEntries(tables.map((t) => [t.pool, t.rows.filter((row) => row.qualifies).map((row) => row.teamId)]));
+      const qualifiers = Object.fromEntries(tables.map((t) => [t.pool, t.rows.filter((row) => row.qualifies).slice(0, 2).map((row) => row.teamId)]));
       events.push({ type: 'standings_confirmed', payload: { qualifiers } });
-      r.outcome = { qualifiers };
+      // The championship is generated straight away: semi-finals on courts 1 and 2, then the Bronze and the Grand Final.
+      if (!state.matches.some((m) => m.competition === 'championship')) {
+        for (const f of championshipFixtures()) state.matches.push(newMatch(ctx, f));
+      }
+      state.stage = 'finals';
+      const eligible = plateEligible(state).length;
+      state.plateStatus = state.plateEnabled && eligible >= PLATE_MIN_ENTRANTS ? 'pending' : 'skipped';
+      events.push({ type: 'finals_generated', payload: { qualifiers, plateEligible: eligible, plateStatus: state.plateStatus } });
+      r.outcome = { qualifiers, plateEligible: eligible, plateStatus: state.plateStatus };
       break;
     }
 
@@ -425,7 +636,10 @@ export function apply(input: TournamentState, command: Command, ctx: EngineConte
         state.scoringMode = changes.scoringMode = command.scoringMode;
       }
       if (command.publicVisible !== undefined) state.publicVisible = changes.publicVisible = Boolean(command.publicVisible);
-      if (command.plateEnabled !== undefined) state.plateEnabled = changes.plateEnabled = Boolean(command.plateEnabled);
+      if (command.plateEnabled !== undefined && Boolean(command.plateEnabled) !== state.plateEnabled) {
+        if (isFinalsStage(state.stage)) fail('PLATE_LOCKED', 'The finals have started. Skip or close the Wildcard Plate from the Finals tab instead.');
+        state.plateEnabled = changes.plateEnabled = Boolean(command.plateEnabled);
+      }
       if (JSON.stringify(settingsOf(state)) === JSON.stringify(settingsOf(input))) return unchanged(input, {});
       events.push({ type: 'settings_updated', payload: changes });
       r.outcome = changes;
@@ -447,7 +661,10 @@ export function apply(input: TournamentState, command: Command, ctx: EngineConte
     }
   }
 
-  afterCommand(input, state, command, events, confirmedBefore);
+  const bracket = afterCommand(input, state, command, ctx, audit, events, confirmedBefore);
+  if (bracket.length > 0) r.outcome = { ...r.outcome, bracket };
+  // Same order as the database returns them (round, then slot), so a reload is identical.
+  state.matches.sort((x, y) => x.round - y.round || (x.slot < y.slot ? -1 : x.slot > y.slot ? 1 : 0));
   assertNoConflicts(state.matches);
   return r;
 }
@@ -458,7 +675,16 @@ export function apply(input: TournamentState, command: Command, ctx: EngineConte
  *  - a change that alters confirmed standings needs explicit confirmation and
  *    then clears the confirmation; one that leaves the order intact keeps it.
  */
-function afterCommand(input: TournamentState, state: TournamentState, command: Command, events: TournamentEvent[], confirmedBefore: boolean) {
+function afterCommand(
+  input: TournamentState,
+  state: TournamentState,
+  command: Command,
+  ctx: EngineContext,
+  audit: ResultAuditEntry[],
+  events: TournamentEvent[],
+  confirmedBefore: boolean,
+): BracketChange[] {
+  if (isFinalsStage(state.stage)) return afterFinalsCommand(input, state, command, ctx, audit, events);
   if (state.stage === 'pool_play') {
     const pool = state.matches.filter((m) => m.competition === 'pool');
     if (pool.length > 0 && pool.every((m) => m.status === 'completed')) {
@@ -485,6 +711,67 @@ function afterCommand(input: TournamentState, state: TournamentState, command: C
       events.push({ type: 'standings_reconfirmed', payload: { reason: 'order unchanged' } });
     }
   }
+  return [];
+}
+
+/**
+ * After any command in the finals: keep both brackets in line with the results.
+ * Routine changes (filling a slot, a walkover) are applied directly. Anything that
+ * would replace a team, discard a played result or restart a match — or put a
+ * bracket on hold for a new tie — is refused until the organiser has seen the
+ * impact and confirmed it.
+ */
+function afterFinalsCommand(
+  input: TournamentState,
+  state: TournamentState,
+  command: Command,
+  ctx: EngineContext,
+  audit: ResultAuditEntry[],
+  events: TournamentEvent[],
+): BracketChange[] {
+  const changes = [...checkPlateStructure(state, ctx, audit, events), ...reconcileKnockouts(state, ctx, audit)];
+  allocatePlateCourts(state);
+
+  const poolTies = POOLS.flatMap((p) => computePoolStandings(state, p).unresolvedTies.filter((g) => g.requiresResolution));
+  state.standingsConfirmedHash = poolTies.length > 0 ? null : standingsFingerprint(state);
+
+  const wasFrozen = isFinalsStage(input.stage) ? frozenCompetitions(input) : { championship: false, plate: false };
+  const frozen = frozenCompetitions(state);
+  const newlyFrozen = (frozen.championship && !wasFrozen.championship) || (frozen.plate && !wasFrozen.plate);
+  const consequential = changes.filter((c) => c.consequential);
+  if (consequential.length > 0 || newlyFrozen) {
+    const confirmed = 'confirmImpact' in command && command.confirmImpact === true;
+    if (!confirmed) {
+      throw new EngineError(
+        'IMPACT_CONFIRMATION_REQUIRED',
+        newlyFrozen && consequential.length === 0
+          ? 'This change creates a tie that decides a finals place. The bracket will wait until you resolve it.'
+          : 'This change alters the finals bracket. Review the changes below and confirm to apply them.',
+        { impact: { ...standingsImpact(input, state), bracket: consequential, frozen } },
+      );
+    }
+  }
+  if (changes.length > 0) events.push({ type: 'bracket_updated', payload: { changes } });
+  updateFinalsStage(state, events);
+  return changes;
+}
+
+function assertNotFrozen(state: TournamentState, m: Match) {
+  const frozen = frozenCompetitions(state);
+  if ((m.competition === 'championship' && frozen.championship) || (m.competition === 'plate' && frozen.plate)) {
+    fail('AWAITING_TIE', 'A tie that decides a place in this bracket must be resolved first.');
+  }
+}
+
+/** A Plate counts as started once any match has begun or been played (walkovers do not count). */
+function plateHasStarted(state: TournamentState): boolean {
+  return currentPlateMatches(state).some((m) => m.status === 'in_progress' || (m.status === 'completed' && m.resultType === 'played'));
+}
+
+function bracketByes(n: number): number {
+  let size = 1;
+  while (size < n) size *= 2;
+  return size - n;
 }
 
 export interface StandingsImpact {

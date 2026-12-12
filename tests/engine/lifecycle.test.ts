@@ -321,7 +321,13 @@ describe('final standings confirmation and correction safeguards', () => {
     expect((e.details!.impact as { orderChanged: boolean }).orderChanged).toBe(true);
     expect(h.state.matches.find((x) => x.id === m.id)!.scoreA).toBe(m.scoreA); // nothing changed
     h.run({ type: 'RecordScore', matchId: m.id, scoreA: a, scoreB: b, confirmImpact: true });
-    expect(buildView(h.state).standingsConfirmed).toBe(false);
-    expect(h.state.standingsConfirmedHash).toBeNull();
+    // In the finals the confirmed standings follow the corrected results; the bracket follows the new qualifiers.
+    const view = buildView(h.state);
+    const sf1 = h.state.matches.find((x) => x.slot === 'C-SF1')!;
+    if (view.finals!.frozen.championship) expect(h.state.standingsConfirmedHash).toBeNull();
+    else {
+      expect(view.standingsConfirmed).toBe(true);
+      expect(sf1.teamAId).toBe(view.finals!.qualifiers.A1);
+    }
   });
 });

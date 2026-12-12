@@ -1,4 +1,14 @@
-import { apply, newTournament, seededRandomInt, type Command, type EngineContext, type TournamentState } from '../../src/engine';
+import {
+  apply,
+  buildView,
+  computePoolStandings,
+  currentPlateMatches,
+  newTournament,
+  seededRandomInt,
+  type Command,
+  type EngineContext,
+  type TournamentState,
+} from '../../src/engine';
 
 export function testCtx(seed = 1): EngineContext {
   let n = 0;
@@ -59,6 +69,42 @@ export class Harness {
       this.playRound(score);
     }
     return this;
+  }
+  /** Pool play with every tie resolved, standings confirmed: the championship is generated. */
+  toFinals(score?: (i: number) => [number, number]) {
+    this.toPoolPlay().playAllPools(score);
+    this.resolvePoolTies();
+    this.run({ type: 'ConfirmStandings' });
+    return this;
+  }
+  resolvePoolTies() {
+    for (const pool of ['A', 'B'] as const) {
+      for (const g of computePoolStandings(this.state, pool).unresolvedTies) {
+        this.run({ type: 'ResolveTie', groupKey: g.groupKey, orderedTeamIds: g.teamIds.slice() });
+      }
+    }
+  }
+  match(slot: string) {
+    const m = this.state.matches.find((x) => x.slot === slot && x.status !== 'void');
+    if (!m) throw new Error(`no match ${slot}`);
+    return m;
+  }
+  byId(id: string) {
+    return this.state.matches.find((x) => x.id === id)!;
+  }
+  /** Starts (if needed) and scores a match; side A wins unless aWins is false. */
+  play(id: string, aWins = true, loser = 7, extra: Partial<{ confirmImpact: boolean; override: boolean }> = {}) {
+    if (this.byId(id).status === 'scheduled') this.run({ type: 'StartMatch', matchId: id, override: extra.override });
+    return this.run({ type: 'RecordScore', matchId: id, scoreA: aWins ? 11 : loser, scoreB: aWins ? loser : 11, confirmImpact: extra.confirmImpact });
+  }
+  /** Generates the Plate with the first n eligible teams (seeding order) entered. */
+  plate(n: number) {
+    const cands = buildView(this.state).finals!.plate.candidates;
+    const entries = Object.fromEntries(cands.map((c, i) => [c.teamId, i < n ? 'entered' : 'social'] as const));
+    return this.run({ type: 'GeneratePlate', entries });
+  }
+  plateMatches() {
+    return currentPlateMatches(this.state);
   }
   team(number: number) {
     return this.state.teams.find((t) => t.number === number)!;

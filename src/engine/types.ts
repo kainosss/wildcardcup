@@ -26,6 +26,14 @@ export type Competition = 'pool' | 'championship' | 'plate';
 export type MatchStatus = 'scheduled' | 'in_progress' | 'completed' | 'void';
 export type ResultType = 'played' | 'forfeit';
 export type CourtManualStatus = 'available' | 'social' | 'unavailable';
+/** pending: participation not decided yet; active: bracket generated; skipped: not held; closed: ended early by the organiser. */
+export type PlateStatus = 'pending' | 'active' | 'skipped' | 'closed';
+export type PlateChoice = 'entered' | 'social' | 'withdrawn';
+
+export interface PlateEntry {
+  teamId: string;
+  choice: PlateChoice;
+}
 
 export interface Player {
   id: string;
@@ -42,6 +50,8 @@ export interface Team {
   poolSlot: number | null; // 1–8, order used by the round robin
   withdrawnAt: string | null;
   withdrawalReason: string | null;
+  /** True when the team withdrew after the finals were generated: its pool standing is kept as earned. */
+  withdrawnInFinals?: boolean;
   players: [Player, Player];
 }
 
@@ -61,6 +71,12 @@ export interface Match {
   resultType: ResultType | null;
   revision: number;
   updatedAt: string;
+  /**
+   * Knockout matches only: where each side comes from.
+   * "Q:A1" pool qualifier, "S:3" Plate seed, "W:<slot>" / "L:<slot>" winner / loser of another match.
+   */
+  sourceA?: string | null;
+  sourceB?: string | null;
 }
 
 export interface Court {
@@ -87,6 +103,10 @@ export interface TournamentState {
   standingsConfirmedHash: string | null;
   publicVisible: boolean;
   plateEnabled: boolean;
+  plateStatus: PlateStatus;
+  /** Increments each time the Plate bracket is (re)built, so slots stay unique. */
+  plateGeneration: number;
+  plateEntries: PlateEntry[];
   version: number;
   createdAt: string;
   archivedAt: string | null;

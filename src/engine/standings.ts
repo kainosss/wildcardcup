@@ -49,6 +49,9 @@ export interface PoolStandings {
 
 export const QUALIFIERS_PER_POOL = 2;
 
+/** Withdrawn before the finals: ranked last in the pool and never eligible. */
+export const outOfStandings = (t: Team) => t.withdrawnAt !== null && !t.withdrawnInFinals;
+
 export function emptyRecord(teamId: string): TeamRecord {
   return { teamId, played: 0, wins: 0, losses: 0, pointsFor: 0, pointsAgainst: 0, diff: 0, forfeitWins: 0, forfeitLosses: 0 };
 }
@@ -165,8 +168,9 @@ export function computePoolStandings(state: TournamentState, pool: PoolId): Pool
   const context = `pool:${pool}`;
 
   // Withdrawn teams are ranked below every active team and can never qualify.
-  const active = teams.filter((t) => !t.withdrawnAt);
-  const withdrawn = teams.filter((t) => t.withdrawnAt);
+  // A team that withdraws during the finals keeps the pool position it earned.
+  const active = teams.filter((t) => !outOfStandings(t));
+  const withdrawn = teams.filter((t) => outOfStandings(t));
 
   const rows: StandingRow[] = [];
   const tieGroups: TieGroup[] = [];
@@ -223,8 +227,8 @@ export function standingsFingerprint(state: TournamentState): string {
   for (const m of state.matches.filter((m) => m.competition === 'pool').sort((a, b) => a.slot.localeCompare(b.slot))) {
     parts.push(`${m.slot}:${m.teamAId}:${m.teamBId}:${m.status}:${m.scoreA}:${m.scoreB}:${m.resultType}`);
   }
-  for (const t of state.teams.slice().sort((a, b) => a.number - b.number)) parts.push(`t${t.id}:${t.pool}:${t.withdrawnAt ? 'W' : ''}`);
-  for (const r of state.tiebreaks.slice().sort((a, b) => a.groupKey.localeCompare(b.groupKey))) {
+  for (const t of state.teams.slice().sort((a, b) => a.number - b.number)) parts.push(`t${t.id}:${t.pool}:${outOfStandings(t) ? 'W' : ''}`);
+  for (const r of state.tiebreaks.filter((t) => t.context.startsWith('pool:')).sort((a, b) => a.groupKey.localeCompare(b.groupKey))) {
     parts.push(`${r.groupKey}=${r.orderedTeamIds.join(',')}`);
   }
   return hashString(parts.join('\n'));

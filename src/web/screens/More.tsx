@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { startBlocker, type CourtManualStatus, type Match, type Team } from '../../engine';
+import { isFinalsStage, matchLabel, startBlocker, type CourtManualStatus, type Match, type Team, type TournamentState } from '../../engine';
 import { api, type AuditEntry } from '../lib/api';
 import { players, resultText, scoringLabel, STAGE_LABEL } from '../lib/labels';
 import { errorText, useCommand, useStore } from '../lib/store';
@@ -86,7 +86,6 @@ function Menu({ open }: { open: (s: Section) => void }) {
 
       <h2>Coming later</h2>
       <ul className="plain muted" data-testid="coming-later">
-        <li>Finals bracket and Wildcard Plate (next stage)</li>
         <li>Public results page (later stage)</li>
         <li>Export and restore a backup (later stage)</li>
         <li>Demo tournament for practice (later stage)</li>
@@ -113,14 +112,23 @@ function CourtsSection() {
   const start = useCommand();
   const current = state.currentRound ?? 0;
   // Matches the organiser may want to shuffle: anything not finished in the current or next round.
+  const finals = isFinalsStage(state.stage);
   const movable = state.matches
-    .filter((m) => m.competition === 'pool' && m.status !== 'completed' && m.status !== 'void' && m.round >= Math.max(current, 1) && m.round <= current + 1)
+    .filter((m) =>
+      finals
+        ? m.competition !== 'pool' && (m.status === 'in_progress' || (m.status === 'scheduled' && !!m.teamAId && !!m.teamBId))
+        : m.competition === 'pool' && m.status !== 'completed' && m.status !== 'void' && m.round >= Math.max(current, 1) && m.round <= current + 1,
+    )
     .sort((a, b) => a.round - b.round || (a.court ?? 0) - (b.court ?? 0));
   const err = setStatus.error ?? move.error ?? start.error;
 
   return (
     <>
-      <p>Mark a court as social play or unavailable when it can't host a pool match. Pool matches only start on available courts.</p>
+      <p>
+        {finals
+          ? 'Mark a court as social play or unavailable when it is not free for finals. Plate matches only go on available courts; courts 1–2 are kept for the championship.'
+          : "Mark a court as social play or unavailable when it can't host a pool match. Pool matches only start on available courts."}
+      </p>
       {err && (
         <p className="field-error" role="alert">
           {err.message}
@@ -158,7 +166,7 @@ function CourtsSection() {
 
       <h2>Move or start matches</h2>
       {movable.length === 0 ? (
-        <p className="empty">Nothing waiting. Matches from the current and next round appear here.</p>
+        <p className="empty">{finals ? 'No finals match is waiting or being played.' : 'Nothing waiting. Matches from the current and next round appear here.'}</p>
       ) : (
         <ul className="list">
           {movable.map((m) => (
@@ -174,11 +182,12 @@ function MovableMatch({ match: m, teams, move, start }: { match: Match; teams: M
   const { data, showToast } = useStore();
   const state = data!.state;
   const blocker = startBlocker(state, m);
-  const label = m.status === 'in_progress' ? 'Playing now' : m.round === state.currentRound ? 'Waiting' : `Round ${m.round}`;
+  const label = m.status === 'in_progress' ? 'Playing now' : m.competition !== 'pool' ? 'Waiting' : m.round === state.currentRound ? 'Waiting' : `Round ${m.round}`;
   return (
     <li className="panel" data-testid={`movable-${m.slot}`}>
       <p style={{ margin: 0 }}>
-        <span className={`tag pool-${m.pool}`}>Pool {m.pool}</span> <strong>{label}</strong> · Court {m.court}
+        {m.competition === 'pool' ? <span className={`tag pool-${m.pool}`}>Pool {m.pool}</span> : <span className="tag">{matchLabel(m, state)}</span>} <strong>{label}</strong> ·{' '}
+        {m.court ? `Court ${m.court}` : 'No court yet'}
       </p>
       <p className="names" style={{ margin: '6px 0' }}>
         {players(teams.get(m.teamAId!))} <span className="muted">v</span> {players(teams.get(m.teamBId!))}
@@ -189,13 +198,14 @@ function MovableMatch({ match: m, teams, move, start }: { match: Match; teams: M
           <select
             className="input"
             value={m.court ?? ''}
-            disabled={move.busy}
+            disabled={move.busy || (m.competition !== 'pool' && m.status === 'in_progress')}
             onChange={async (e) => {
               const court = Number(e.target.value);
               const r = await move.exec({ type: 'MoveMatch', matchId: m.id, court });
               if (r) showToast({ tone: 'info', message: r.outcome.swappedWith ? `Moved to court ${court}; the match there swapped to court ${m.court}` : `Moved to court ${court}` });
             }}
           >
+            {m.court === null && <option value="">No court</option>}
             {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
               <option key={n} value={n}>
                 Court {n}
@@ -226,7 +236,9 @@ function HistorySection() {
   const state = data!.state;
   const teams = useMemo(() => new Map(state.teams.map((t) => [t.id, t])), [state.teams]);
   const [open, setOpen] = useState<string | null>(null);
-  const done = state.matches.filter((m) => m.status === 'completed').sort((a, b) => b.round - a.round || (a.court ?? 0) - (b.court ?? 0));
+  const done = state.matches
+    .filter((m) => m.status === 'completed')
+    .sort((a, b) => order(b) - order(a) || b.round - a.round || (a.court ?? 0) - (b.court ?? 0));
   return (
     <>
       <p>Tap a result to correct it.</p>
@@ -238,8 +250,8 @@ function HistorySection() {
             <li key={m.id}>
               <button className="history-item" onClick={() => setOpen(m.id)}>
                 <small>
-                  Round {m.round} · Court {m.court} · Pool {m.pool}
-                  {m.revision > 1 && m.resultType === 'played' ? ' · corrected' : ''}
+                  {where(m, state)}
+                  {m.revision > 1 && m.resultType === 'played' && m.competition === 'pool' ? ' · corrected' : ''}
                 </small>
                 <span>{resultText(m, teams)}</span>
                 <small>
@@ -255,10 +267,14 @@ function HistorySection() {
   );
 }
 
+const order = (m: Match) => (m.competition === 'pool' ? 0 : m.competition === 'plate' ? 1 : 2);
+const where = (m: Match, state: TournamentState) =>
+  m.competition === 'pool' ? `Round ${m.round} · Court ${m.court} · Pool ${m.pool}` : `${matchLabel(m, state)}${m.court ? ` · Court ${m.court}` : ''}`;
+
 const ACTION_LABEL: Record<string, string> = {
   entered: 'Entered',
   corrected: 'Corrected',
-  forfeited: 'Forfeit',
+  forfeited: 'Forfeit / walkover',
   forfeit_reverted: 'Forfeit undone',
   voided: 'Voided',
 };
@@ -305,7 +321,7 @@ function CorrectionsSection() {
           return (
             <li key={e.id} className="panel audit-item">
               <p style={{ margin: 0 }}>
-                <strong>{ACTION_LABEL[e.action] ?? e.action}</strong> · {m ? `Round ${m.round}, court ${m.court}` : 'Match'} ·{' '}
+                <strong>{ACTION_LABEL[e.action] ?? e.action}</strong> · {m ? where(m, state) : 'Match'} ·{' '}
                 <time dateTime={e.createdAt}>{new Date(e.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
               </p>
               {m && (

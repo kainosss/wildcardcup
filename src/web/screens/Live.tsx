@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { startBlocker, type Match, type Team, type TournamentState } from '../../engine';
+import { isFinalsStage, startBlocker, type Match, type Team, type TournamentState } from '../../engine';
+import { LiveFinals } from './LiveFinals';
 import { NetworkError } from '../lib/api';
 import type { ScoreDraft } from '../lib/drafts';
 import { players, STAGE_LABEL } from '../lib/labels';
@@ -108,6 +109,8 @@ export function LiveScreen({ go }: { go: (r: Route) => void }) {
     if (ok) showToast({ tone: failed ? 'info' : 'success', message: `${ok} saved${failed ? `, ${failed} still not saved` : ''}` });
     else if (failed) showToast({ tone: 'error', message: 'Still not saved. Check your connection.' });
   };
+
+  if (isFinalsStage(state.stage)) return <LiveFinals go={go} onRetryAll={() => void retryAll()} />;
 
   const browse = (to: number) => {
     setFollowCurrent(to === current);

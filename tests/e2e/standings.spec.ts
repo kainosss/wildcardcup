@@ -53,10 +53,11 @@ test('standings review: an unbreakable tie must be settled before standings can 
   await expect(page.locator('.stage-chip')).toHaveText('Final');
   await expect(page.getByText('Final standings confirmed')).toBeVisible();
 
-  // Finals shows the semi-final pairing honestly, without a fake bracket.
+  // Confirming generates the championship: A1 opens Semi-final 1 on court 1.
   await page.getByRole('button', { name: 'See qualifiers' }).click();
-  await expect(page.getByTestId('semi-preview')).toContainText(`A1 ${third}`);
-  await expect(page.getByText('not available yet')).toBeVisible();
+  await page.getByRole('tab', { name: 'Championship' }).click();
+  await expect(page.getByTestId('qualifiers')).toContainText(`A1 ${third}`);
+  await expect(page.getByTestId('match-C-SF1')).toContainText(third);
 });
 
 test('withdrawing a team turns its remaining games into labelled 11–0 forfeits, and can be undone', async ({ page, request }) => {

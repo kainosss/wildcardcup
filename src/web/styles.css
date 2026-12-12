@@ -1360,3 +1360,456 @@ button.history-item small {
     gap: 12px;
   }
 }
+
+/* ---------- Stage 4: finals ---------- */
+
+:root {
+  --champ: #7a4d00; /* championship accents; 7.9:1 on white */
+  --plate: #006a66; /* Wildcard Plate accents; 6.3:1 on white */
+}
+
+/* Score sheet: keep the match heading visible on short screens. */
+.sheet-head {
+  position: sticky;
+  top: -12px;
+  z-index: 1;
+  background: var(--bg);
+  margin: -12px -14px 8px;
+  padding: 12px 14px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sheet-sub {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.segmented.four button {
+  font-size: 15px;
+  padding: 0 4px;
+}
+
+.tag.champ {
+  color: var(--champ);
+}
+
+.tag.plate {
+  color: var(--plate);
+}
+
+.match-list {
+  display: grid;
+  gap: 10px;
+}
+
+@media (min-width: 700px) {
+  .match-list {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.match-box {
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 8px 10px 10px;
+  background: var(--bg);
+  min-width: 0;
+}
+
+.match-box.in_progress {
+  border-color: var(--text);
+}
+
+.match-box.completed,
+.match-box.void {
+  background: var(--done-bg);
+  border-color: var(--line);
+}
+
+.match-box.unsaved {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+
+.match-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 16px;
+}
+
+.match-box.championship .match-head strong {
+  color: var(--champ);
+}
+
+.match-box.plate .match-head strong {
+  color: var(--plate);
+}
+
+.match-status {
+  margin: 0 0 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.match-status.warn {
+  color: var(--warn-text);
+  font-weight: 800;
+}
+
+.team-line .who.tbd {
+  color: var(--muted);
+  font-weight: 500;
+  font-style: italic;
+}
+
+.court-actions:empty {
+  display: none;
+}
+
+.court-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto !important;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.court-pick .input {
+  width: auto;
+  min-width: 132px;
+}
+
+/* Court tiles on the finals dashboard: the match sits flush inside the tile. */
+.court.tile .match-box {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.court.tile.available .court-num,
+.court.tile.social .court-num,
+.court.tile.unavailable .court-num {
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.court.tile.available,
+.court.tile.social,
+.court.tile.unavailable {
+  border-color: var(--line-strong);
+}
+
+.court.tile.unavailable {
+  background: var(--done-bg);
+}
+
+.tile-next,
+.tile-last {
+  margin: 6px 0 0;
+  font-size: 15px;
+}
+
+.tile-idle {
+  min-height: var(--tap);
+}
+
+.champion-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--text);
+  color: #fff;
+}
+
+.champion-banner > svg {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  color: #ffd166;
+}
+
+.champion-banner div {
+  flex: 1;
+  min-width: 0;
+}
+
+.champion-banner small {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.champion-banner strong {
+  font-size: 21px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.champion-banner .btn {
+  flex: none;
+}
+
+.champion-banner.plate {
+  background: var(--plate);
+}
+
+.gf-hero {
+  margin: 12px 0;
+  padding: 14px;
+  border: 3px solid var(--champ);
+  border-radius: var(--radius);
+  background: #fff8e6;
+}
+
+.gf-hero.in_progress {
+  border-color: var(--text);
+}
+
+.gf-kicker {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--champ);
+}
+
+.gf-teams {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.gf-teams span {
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.gf-status {
+  margin: 0 0 10px;
+  font-weight: 700;
+}
+
+.gf-finalists {
+  font-size: 18px;
+}
+
+.checklist {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 6px;
+}
+
+.checklist > li {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 2px solid var(--line);
+}
+
+.checklist > li.ok {
+  border-color: var(--go);
+  background: var(--qualify-bg);
+}
+
+.checklist > li.warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.check-row {
+  font-weight: 700;
+  min-height: var(--tap);
+}
+
+.check-row input {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+.qualifiers {
+  list-style: none;
+  padding: 0;
+  font-size: 18px;
+}
+
+.qualifiers strong {
+  display: inline-block;
+  min-width: 34px;
+}
+
+.placings {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.placings .place,
+.podium-places .place {
+  display: inline-block;
+  min-width: 46px;
+  font-weight: 900;
+}
+
+.plate-pick > li {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0;
+}
+
+.plate-pick .names small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.plate-pick .names {
+  font-weight: 750;
+}
+
+.sticky-summary {
+  position: sticky;
+  bottom: calc(var(--nav-h) + var(--safe-b) + 8px);
+  background: var(--bg);
+  border-color: var(--text);
+  margin-top: 12px;
+  z-index: 2;
+}
+
+.hint {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Final results: one strong block for the champions, then the places. */
+.podium {
+  margin: 10px 0 16px;
+  border: 3px solid var(--text);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.podium-champion {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 2px;
+  padding: 18px 14px 16px;
+  background: var(--text);
+  color: #fff;
+}
+
+.podium-champion svg {
+  width: 44px;
+  height: 44px;
+  color: #ffd166;
+}
+
+.podium-champion small,
+.podium-plate small {
+  font-size: 13px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.podium-champion strong {
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 900;
+  overflow-wrap: anywhere;
+}
+
+.podium-champion span {
+  font-size: 15px;
+  opacity: 0.9;
+}
+
+.podium-places {
+  list-style: none;
+  margin: 0;
+  padding: 6px 14px;
+  font-size: 19px;
+  font-weight: 750;
+}
+
+.podium-places li {
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.podium-places li + li {
+  border-top: 1px solid var(--line);
+}
+
+.podium-plate {
+  display: grid;
+  gap: 2px;
+  padding: 10px 14px 12px;
+  border-top: 2px solid var(--text);
+  color: var(--plate);
+}
+
+.podium-plate strong {
+  font-size: 20px;
+  color: var(--text);
+}
+
+.stats dd {
+  overflow-wrap: anywhere;
+}
+
+.results-list li {
+  overflow-wrap: anywhere;
+}
+
+.impact-list li {
+  margin-bottom: 6px;
+}
+
+.impact-col {
+  padding-left: 0;
+  list-style: none;
+  margin: 0;
+  font-size: 15px;
+}
+
+.match-box .court-actions {
+  flex-wrap: wrap;
+}
+
+.match-box .court-actions .btn {
+  flex: 1 1 140px;
+}
+
+.champion-banner .btn {
+  color: var(--text);
+}
+
+.kv.stats {
+  grid-template-columns: 1fr auto;
+}
+
+.kv.stats dd:not(.num) {
+  grid-column: 1 / -1;
+  margin-top: -4px;
+  font-weight: 700;
+}

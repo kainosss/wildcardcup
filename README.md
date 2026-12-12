@@ -8,7 +8,7 @@ A mobile-first tournament manager for **The Wildcard Cup**, an annual social-but
 
 The organiser runs everything from a phone while also playing. Participants get a read-only live page.
 
-> **Status: Stage 3 complete (mobile organiser interface), awaiting review.** Finals and the Plate arrive in Stage 4. See [`docs/PLAN.md`](docs/PLAN.md) for the full plan, the confirmed requirements, the decision log and the progress tracker.
+> **Status: Stage 4 complete (finals and Wildcard Plate), awaiting review.** The whole tournament (registration, pool draw, 56 pool matches, semi-finals, Bronze, Grand Final, the Plate and the results podium) can now be run from the organiser app locally. The public portal arrives in Stage 5. See [`docs/PLAN.md`](docs/PLAN.md) for the full plan, the confirmed requirements, the decision log and the progress tracker.
 
 ## Architecture at a glance
 
@@ -20,7 +20,8 @@ migrations/   D1 schema migrations (SQL).
 tests/engine  Engine unit, property and simulation tests (Node).
 tests/api     API + real D1 integration tests, run inside the Workers runtime (Miniflare).
 tests/web     Unit tests for the web app's score options and unsaved-entry storage.
-tests/e2e     Playwright browser tests (phone sizes to desktop) against a local Worker and a throwaway D1 database.
+tests/e2e     Playwright browser tests (phone sizes to desktop) against a local Worker and a throwaway D1 database,
+              including six full finals simulations.
 ```
 
 **Request flow for a write:**

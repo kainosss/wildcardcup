@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { PoolId, PoolStandings, Team, TieGroup } from '../../engine';
+import { isFinalsStage, type PoolId, type PoolStandings, type Team, type TieGroup } from '../../engine';
 import { ApiError } from '../lib/api';
 import { players, STAGE_LABEL } from '../lib/labels';
 import type { Route } from '../lib/router';
@@ -7,6 +7,7 @@ import { useCommand, useStore } from '../lib/store';
 import { ConfirmDialog } from '../components/Dialog';
 import { StatusBanners, TopBar } from '../components/Shell';
 import { IconDown, IconUp } from '../components/icons';
+import { ImpactPreview, type Impact } from '../components/Impact';
 
 export function PoolsScreen({ go }: { go: (r: Route) => void }) {
   const { data } = useStore();
@@ -145,7 +146,14 @@ function Standings({ go }: { go: (r: Route) => void }) {
       </TopBar>
       <main className="main">
         <StatusBanners />
-        {!final && !review && (
+        {!final && isFinalsStage(state.stage) && (
+          <div className="panel attention" role="alert">
+            <p>
+              <strong>A correction has left teams level.</strong> Settle the tie below. Finals places it decides wait until then.
+            </p>
+          </div>
+        )}
+        {!final && !review && !isFinalsStage(state.stage) && (
           <p className="muted">
             Provisional: {done} of {total} pool results entered.
           </p>
@@ -220,7 +228,7 @@ function Standings({ go }: { go: (r: Route) => void }) {
   );
 }
 
-function StandingsTable({ table, teams }: { table: PoolStandings; teams: Map<string, Team> }) {
+export function StandingsTable({ table, teams }: { table: PoolStandings; teams: Map<string, Team> }) {
   return (
     <div className="table-wrap">
       <table className="standings" data-testid={`standings-${table.pool}`}>
@@ -287,10 +295,13 @@ function StandingsTable({ table, teams }: { table: PoolStandings; teams: Map<str
  * Shown only when it matters (a qualifying place) or once it has been settled.
  */
 function TiePanel({ group, table, teams, standingsFinal }: { group: TieGroup; table: PoolStandings; teams: Map<string, Team>; standingsFinal: boolean }) {
-  const { showToast } = useStore();
+  const { showToast, data } = useStore();
+  const state = data!.state;
+  const finals = isFinalsStage(state.stage);
   const current = table.rows.filter((r) => group.teamIds.includes(r.teamId)).map((r) => r.teamId);
   const [order, setOrder] = useState<string[] | null>(null);
   const [needsImpact, setNeedsImpact] = useState(false);
+  const [impact, setImpact] = useState<Impact | null>(null);
   const save = useCommand();
   if (!group.requiresResolution && !group.resolved) return null;
   const editing = order !== null;
@@ -330,7 +341,15 @@ function TiePanel({ group, table, teams, standingsFinal }: { group: TieGroup; ta
               </li>
             ))}
           </ol>
-          {(needsImpact || standingsFinal) && <p className="field-error">Changing this order changes the confirmed standings. They will need confirming again.</p>}
+          {finals && impact && (
+            <div className="panel warn">
+              <p>
+                <strong>This order changes the finals.</strong>
+              </p>
+              <ImpactPreview impact={impact} state={state} teams={teams} />
+            </div>
+          )}
+          {!finals && (needsImpact || standingsFinal) && <p className="field-error">Changing this order changes the confirmed standings. They will need confirming again.</p>}
           {save.error && !(save.error instanceof ApiError && save.error.code === 'IMPACT_CONFIRMATION_REQUIRED') && <p className="field-error">{save.error.message}</p>}
           <div className="row">
             <button className="btn quiet grow" onClick={() => setOrder(null)}>
@@ -340,12 +359,15 @@ function TiePanel({ group, table, teams, standingsFinal }: { group: TieGroup; ta
               className="btn primary grow"
               disabled={save.busy}
               onClick={async () => {
-                const r = await save.exec({ type: 'ResolveTie', groupKey: group.groupKey, orderedTeamIds: list, ...(needsImpact || standingsFinal ? { confirmImpact: true } : {}) });
+                const r = await save.exec({ type: 'ResolveTie', groupKey: group.groupKey, orderedTeamIds: list, ...(needsImpact || (standingsFinal && !finals) ? { confirmImpact: true } : {}) });
                 if (r) {
                   setOrder(null);
                   setNeedsImpact(false);
                   showToast({ tone: 'success', message: 'Tie order saved' });
-                } else if (save.lastError.current instanceof ApiError && save.lastError.current.code === 'IMPACT_CONFIRMATION_REQUIRED') setNeedsImpact(true);
+                } else if (save.lastError.current instanceof ApiError && save.lastError.current.code === 'IMPACT_CONFIRMATION_REQUIRED') {
+                  setNeedsImpact(true);
+                  setImpact((save.lastError.current.body.details?.impact as Impact) ?? null);
+                }
               }}
             >
               {save.busy ? 'Saving…' : 'Save order'}
